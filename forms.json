@@ -1,0 +1,10 @@
+[
+  {
+    "id": "garage_app",
+    "name": "Garage Insurance Application",
+    "form_id": "260696751359066",
+    "description": "Main garage / auto dealer insurance application",
+    "enabled": true,
+    "required_fields": ["Business Name", "Mailing Address", "FEIN", "Years in Business"]
+  }
+]

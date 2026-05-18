@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Insurance Auto-Fill Dashboard</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --brand:#1a4f8a;--brand2:#2563eb;--brand-lt:#eff6ff;
+  --green:#16a34a;--green-lt:#dcfce7;
+  --red:#dc2626;--red-lt:#fee2e2;
+  --yellow:#d97706;--yellow-lt:#fef9c3;
+  --purple:#7c3aed;--purple-lt:#ede9fe;
+  --teal:#0d9488;--teal-lt:#ccfbf1;
+  --orange:#ea580c;--orange-lt:#ffedd5;
+  --gray1:#f8fafc;--gray2:#e2e8f0;--gray3:#94a3b8;--gray4:#475569;--gray5:#1e293b;
+  --radius:10px;--shadow:0 2px 12px rgba(0,0,0,.09);
+}
+*{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{background:#eef2f7;color:var(--gray5);min-height:100vh}
+
+/* HEADER */
+header{background:var(--brand);color:#fff;padding:0 22px;height:56px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 2px 8px rgba(0,0,0,.25);flex-shrink:0;position:sticky;top:0;z-index:50}
+header h1{font-size:1rem;font-weight:700;letter-spacing:.02em}
+#hdr-right{display:flex;align-items:center;gap:10px}
+#poll-indicator{font-size:.72rem;color:rgba(255,255,255,.7);display:flex;align-items:center;gap:5px}
+#poll-dot{width:7px;height:7px;border-radius:50%;background:#86efac;flex-shrink:0}
+#poll-dot.active{animation:pulse .8s infinite}
+#hdr-pills{display:flex;gap:5px}
+.hdr-pill{font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:99px}
+.pill-ok{background:rgba(22,163,74,.25);color:#86efac}
+.pill-err{background:rgba(220,38,38,.25);color:#fca5a5}
+.pill-warn{background:rgba(217,119,6,.25);color:#fde68a}
+
+/* LAYOUT */
+.layout{display:flex;height:calc(100vh - 56px)}
+aside{width:230px;min-width:210px;background:#fff;border-right:1px solid var(--gray2);display:flex;flex-direction:column;padding:10px 0;overflow-y:auto;flex-shrink:0}
+.aside-hd{font-size:.62rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gray3);padding:10px 14px 4px}
+.nav-btn{display:flex;align-items:center;gap:8px;padding:9px 14px;font-size:.83rem;font-weight:500;color:var(--gray4);cursor:pointer;border:none;background:none;width:100%;text-align:left;transition:background .1s;border-radius:0}
+.nav-btn svg{width:15px;height:15px;flex-shrink:0}
+.nav-btn:hover{background:var(--gray1);color:var(--brand2)}
+.nav-btn.active{background:var(--brand-lt);color:var(--brand2);font-weight:600}
+.nav-badge{margin-left:auto;background:var(--brand2);color:#fff;font-size:.64rem;font-weight:700;padding:2px 6px;border-radius:99px;min-width:18px;text-align:center}
+.nav-badge.green{background:var(--green)}
+.nav-badge.yellow{background:var(--yellow)}
+.nav-divider{height:1px;background:var(--gray2);margin:6px 0}
+.src-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+
+main{flex:1;padding:22px;overflow-y:auto}
+.page{display:none}.page.active{display:block}
+h2.pg-title{font-size:1.07rem;font-weight:700;margin-bottom:3px}
+.pg-sub{font-size:.78rem;color:var(--gray3);margin-bottom:16px;line-height:1.5}
+
+/* SETUP BANNER */
+#setup-banner{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 18px;margin-bottom:16px;border-left:4px solid var(--yellow)}
+#setup-banner.ok{border-left-color:var(--green)}
+#setup-banner h3{font-size:.86rem;font-weight:700;margin-bottom:9px}
+.setup-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px}
+.setup-item{display:flex;align-items:flex-start;gap:7px;font-size:.76rem;padding:7px 9px;border-radius:7px;background:var(--gray1)}
+.si-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-top:3px}
+.dot-ok{background:var(--green)}.dot-no{background:var(--red)}.dot-warn{background:var(--yellow)}
+
+/* SOURCE TABS (submissions page) */
+.src-tabs{display:flex;gap:5px;margin-bottom:16px;flex-wrap:wrap}
+.src-tab{padding:6px 13px;border-radius:20px;font-size:.78rem;font-weight:600;border:1.5px solid var(--gray2);background:#fff;cursor:pointer;transition:all .12s;color:var(--gray4)}
+.src-tab:hover{border-color:var(--brand2);color:var(--brand2)}
+.src-tab.active{background:var(--brand2);color:#fff;border-color:var(--brand2)}
+.src-tab .tab-ct{font-size:.68rem;background:rgba(255,255,255,.25);padding:1px 5px;border-radius:9px;margin-left:4px}
+.src-tab:not(.active) .tab-ct{background:var(--gray2);color:var(--gray4)}
+
+/* STATS */
+.stats{display:flex;gap:9px;margin-bottom:16px;flex-wrap:wrap}
+.stat-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 16px;flex:1;min-width:90px;text-align:center}
+.stat-card .num{font-size:1.5rem;font-weight:800;color:var(--brand2)}
+.stat-card .lbl{font-size:.69rem;color:var(--gray3);margin-top:1px}
+
+/* SUBMISSION CARDS */
+.sub-item{display:flex;align-items:center;gap:10px;padding:11px 14px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);margin-bottom:7px;cursor:pointer;transition:box-shadow .12s,transform .1s;border:2px solid transparent}
+.sub-item:hover{box-shadow:0 4px 16px rgba(0,0,0,.12);transform:translateY(-1px)}
+.sub-item.selected{border-color:var(--brand2)}
+.sub-avatar{width:36px;height:36px;border-radius:50%;background:#dbeafe;color:var(--brand2);display:flex;align-items:center;justify-content:center;font-size:.88rem;font-weight:700;flex-shrink:0}
+.sub-info{flex:1;min-width:0}
+.sub-name{font-weight:600;font-size:.87rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub-meta{font-size:.69rem;color:var(--gray3);margin-top:2px;display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+
+/* SOURCE BADGE */
+.src-badge{display:inline-flex;align-items:center;gap:3px;font-size:.63rem;font-weight:700;padding:2px 6px;border-radius:4px;text-transform:uppercase}
+.src-jotform{background:#fff0f0;color:#c0392b}
+.src-google_forms{background:#e8f5e9;color:#2e7d32}
+.src-agencyzoom{background:var(--purple-lt);color:var(--purple)}
+.src-file_upload{background:var(--teal-lt);color:var(--teal)}
+
+/* STATUS BADGES */
+.badge{display:inline-flex;align-items:center;gap:3px;font-size:.67rem;font-weight:700;padding:3px 8px;border-radius:99px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+.badge-new{background:var(--brand-lt);color:var(--brand2)}
+.badge-processing{background:var(--yellow-lt);color:#92400e}
+.badge-done{background:var(--green-lt);color:var(--green)}
+.badge-error,.badge-email_failed{background:var(--red-lt);color:var(--red)}
+
+/* DETAIL PANEL */
+#detail-panel{display:none;position:fixed;top:56px;right:0;bottom:0;width:490px;background:#fff;box-shadow:-4px 0 24px rgba(0,0,0,.13);z-index:100;flex-direction:column;overflow:hidden}
+#detail-panel.open{display:flex}
+.panel-hdr{background:var(--brand);color:#fff;padding:14px 17px;display:flex;align-items:flex-start;justify-content:space-between;flex-shrink:0}
+.panel-hdr-info h3{font-size:.92rem;font-weight:700;line-height:1.3}
+.panel-hdr-info .pt{font-size:.69rem;opacity:.7;margin-top:2px}
+.panel-close{background:rgba(255,255,255,.2);border:none;color:#fff;width:26px;height:26px;border-radius:50%;font-size:.95rem;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-left:10px;margin-top:1px}
+.panel-body{flex:1;overflow-y:auto;padding:15px}
+.sec-lbl{font-size:.64rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--gray3);margin:13px 0 6px}
+.sec-lbl:first-child{margin-top:0}
+
+/* DONE BANNER */
+#done-banner{display:none;background:var(--green-lt);border:1.5px solid var(--green);border-radius:var(--radius);padding:13px 15px;margin-bottom:13px}
+#done-banner.show{display:block}
+.done-hd{font-size:.93rem;font-weight:700;color:var(--green);margin-bottom:5px}
+.done-sub{font-size:.77rem;color:#166534;margin-bottom:9px}
+.done-actions{display:flex;flex-direction:column;gap:5px}
+.dl-btn{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;background:#fff;border:1.5px solid var(--green);border-radius:8px;text-decoration:none;color:var(--green);font-weight:600;font-size:.82rem;transition:background .12s}
+.dl-btn:hover{background:#f0fdf4}
+.dl-btn .dl-icon{font-size:.95rem}
+.dl-btn .dl-name{flex:1;margin:0 8px;color:var(--gray5);font-weight:600}
+.dl-btn .dl-arrow{font-size:.78rem;opacity:.6}
+
+/* ERROR BANNER */
+#error-banner{display:none;background:var(--red-lt);border:1.5px solid #fca5a5;border-radius:var(--radius);padding:13px 15px;margin-bottom:13px}
+#error-banner.show{display:block}
+#error-banner .err-hd{font-size:.88rem;font-weight:700;color:var(--red);margin-bottom:3px}
+#error-banner .err-sub{font-size:.77rem;color:#7f1d1d}
+
+/* INSURER CHECKBOXES */
+.ins-check{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:8px;border:1.5px solid var(--gray2);margin-bottom:6px;cursor:pointer;transition:border-color .12s,background .12s;user-select:none}
+.ins-check:hover{border-color:var(--brand2);background:#f0f6ff}
+.ins-check.checked{border-color:var(--brand2);background:var(--brand-lt)}
+.ins-check input[type=checkbox]{width:14px;height:14px;cursor:pointer;flex-shrink:0;accent-color:var(--brand2)}
+.ins-check .ins-name{font-weight:600;font-size:.85rem;flex:1}
+.ins-prompt-tag{font-size:.62rem;font-weight:700;background:var(--purple-lt);color:var(--purple);padding:1px 6px;border-radius:4px;margin-left:4px}
+
+/* BUTTONS */
+.btn{display:inline-flex;align-items:center;gap:5px;padding:8px 15px;border-radius:8px;font-size:.83rem;font-weight:600;border:none;cursor:pointer;transition:opacity .12s,transform .08s;white-space:nowrap}
+.btn:active{transform:scale(.97)}.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn-primary{background:var(--brand2);color:#fff}.btn-primary:hover:not(:disabled){background:var(--brand)}
+.btn-green{background:var(--green);color:#fff}.btn-green:hover:not(:disabled){background:#15803d}
+.btn-purple{background:var(--purple);color:#fff}.btn-purple:hover:not(:disabled){background:#6d28d9}
+.btn-outline{background:#fff;color:var(--gray4);border:1.5px solid var(--gray2)}.btn-outline:hover:not(:disabled){border-color:var(--brand2);color:var(--brand2)}
+.btn-red{background:var(--red);color:#fff}.btn-red:hover:not(:disabled){background:#b91c1c}
+.btn-sm{padding:5px 10px;font-size:.74rem}
+.fill-btn-row{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
+
+/* JOB PROGRESS */
+.job-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:var(--gray1);margin-bottom:5px;font-size:.81rem}
+.jd{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.jd-pending{background:var(--gray2)}.jd-processing{background:var(--yellow);animation:pulse 1s infinite}.jd-done{background:var(--green)}.jd-error{background:var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* FORM DATA TABLE */
+.data-tbl{width:100%;border-collapse:collapse;font-size:.78rem}
+.data-tbl td{padding:5px 7px;border-bottom:1px solid var(--gray2);vertical-align:top}
+.data-tbl td:first-child{color:var(--gray3);font-weight:600;white-space:nowrap;width:40%;font-size:.72rem}
+.data-tbl tr:last-child td{border-bottom:none}
+
+/* MGMT CARDS */
+.mgmt-card{display:flex;align-items:flex-start;gap:10px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 14px;margin-bottom:7px}
+.mgmt-icon{width:36px;height:36px;border-radius:9px;background:var(--gray1);display:flex;align-items:center;justify-content:center;font-size:1.05rem;flex-shrink:0;margin-top:1px}
+.mgmt-info{flex:1;min-width:0}
+.mgmt-name{font-weight:700;font-size:.87rem}
+.mgmt-sub{font-size:.69rem;color:var(--gray3);margin-top:2px}
+.mgmt-prompt-preview{font-size:.72rem;color:var(--purple);margin-top:4px;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.mgmt-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.toggle-btn{width:36px;height:20px;border-radius:99px;border:none;cursor:pointer;position:relative;transition:background .2s;flex-shrink:0}
+.toggle-btn::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.toggle-btn.on{background:var(--green)}.toggle-btn.off{background:var(--gray2)}
+.toggle-btn.on::after{transform:translateX(16px)}
+
+/* PROMPT MODAL */
+#prompt-modal{display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);align-items:center;justify-content:center}
+#prompt-modal.open{display:flex}
+.modal-box{background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.2);width:560px;max-width:95vw;max-height:85vh;display:flex;flex-direction:column;overflow:hidden}
+.modal-hdr{padding:18px 20px 0;display:flex;align-items:flex-start;justify-content:space-between}
+.modal-hdr h3{font-size:1rem;font-weight:700}
+.modal-hdr .modal-sub{font-size:.75rem;color:var(--gray3);margin-top:2px}
+.modal-close{background:var(--gray1);border:none;width:28px;height:28px;border-radius:50%;font-size:1rem;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--gray4)}
+.modal-body{padding:16px 20px;flex:1;overflow-y:auto}
+.modal-footer{padding:14px 20px;border-top:1px solid var(--gray2);display:flex;gap:8px;justify-content:flex-end}
+.prompt-box{width:100%;min-height:200px;padding:10px 12px;border:1.5px solid var(--gray2);border-radius:8px;font-size:.83rem;line-height:1.6;resize:vertical;outline:none;font-family:inherit;transition:border-color .12s}
+.prompt-box:focus{border-color:var(--brand2)}
+.prompt-hint{font-size:.72rem;color:var(--gray3);margin-top:8px;line-height:1.6}
+
+/* CARD BOX (forms) */
+.card-box{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;max-width:520px}
+.card-box + .card-box{margin-top:16px}
+
+/* UPLOAD ZONE */
+.upload-zone{border:2.5px dashed var(--gray2);border-radius:var(--radius);padding:30px 18px;text-align:center;cursor:pointer;transition:border-color .12s,background .12s;background:var(--gray1);position:relative}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--brand2);background:#f0f6ff}
+.upload-zone .uz-icon{font-size:2.2rem;margin-bottom:8px}
+.upload-zone p{color:var(--gray3);font-size:.82rem;line-height:1.5}
+.upload-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.upload-zone .uz-types{font-size:.7rem;color:var(--gray3);margin-top:5px}
+
+/* FORM ROW */
+.form-row{margin-bottom:12px}
+.form-row label{display:block;font-size:.75rem;font-weight:600;color:var(--gray4);margin-bottom:4px}
+.form-row input,.form-row select,.form-row textarea{width:100%;padding:8px 10px;border:1.5px solid var(--gray2);border-radius:7px;font-size:.83rem;outline:none;transition:border-color .12s;resize:vertical;font-family:inherit}
+.form-row input:focus,.form-row select:focus,.form-row textarea:focus{border-color:var(--brand2)}
+.hint{font-size:.7rem;color:var(--gray3);margin-top:3px}
+.success-msg{font-size:.82rem;color:var(--green);margin-top:10px;font-weight:600}
+.error-msg{font-size:.82rem;color:var(--red);margin-top:10px;font-weight:600}
+
+/* SOURCE STATUS CARDS */
+.src-status-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:18px}
+.src-status-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;border-left:4px solid var(--gray2)}
+.src-status-card.connected{border-left-color:var(--green)}
+.src-status-card.partial{border-left-color:var(--yellow)}
+.src-status-card .ssc-name{font-weight:700;font-size:.88rem;display:flex;align-items:center;gap:7px}
+.src-status-card .ssc-icon{font-size:1.2rem}
+.src-status-card .ssc-status{font-size:.72rem;color:var(--gray3);margin-top:4px}
+.src-status-card .ssc-last{font-size:.7rem;color:var(--gray3);margin-top:2px}
+.src-status-card .ssc-actions{margin-top:10px;display:flex;gap:6px}
+
+/* SPINNER */
+.spinner{width:13px;height:13px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite;flex-shrink:0}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* EMPTY */
+.empty{text-align:center;color:var(--gray3);padding:48px 18px;font-size:.87rem}
+.empty .icon{font-size:2.5rem;margin-bottom:10px}
+
+/* TOAST */
+#toast{position:fixed;bottom:22px;right:22px;padding:10px 16px;border-radius:9px;font-size:.83rem;font-weight:600;color:#fff;box-shadow:0 4px 20px rgba(0,0,0,.2);z-index:9999;display:none;animation:slideUp .2s ease}
+.toast-success{background:var(--green)}.toast-error{background:var(--red)}.toast-info{background:var(--brand2)}.toast-warn{background:var(--yellow)}
+@keyframes slideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+@media(max-width:700px){aside{width:50px}aside .aside-hd,.nav-btn span,.nav-badge{display:none}#detail-panel{width:100%}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🚗 Insurance Auto-Fill Dashboard</h1>
+  <div id="hdr-right">
+    <div id="poll-indicator">
+      <div id="poll-dot"></div>
+      <span id="poll-text">Auto-polling</span>
+    </div>
+    <div id="hdr-pills"></div>
+  </div>
+</header>
+
+<div class="layout">
+
+<!-- ═══════════════════ SIDEBAR ═══════════════════ -->
+<aside>
+  <div class="aside-hd">Submissions</div>
+  <button class="nav-btn active" onclick="showPage('submissions',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+    <span>All Submissions</span>
+    <span class="nav-badge" id="badge-total">0</span>
+  </button>
+
+  <div class="nav-divider"></div>
+  <div class="aside-hd">Data Sources</div>
+
+  <button class="nav-btn" onclick="showPage('src-jotform',this)">
+    <div class="src-dot" style="background:#ef4444"></div>
+    <span>JotForm</span>
+    <span class="nav-badge" id="badge-jf" style="background:#ef4444">–</span>
+  </button>
+  <button class="nav-btn" onclick="showPage('src-google',this)">
+    <div class="src-dot" style="background:#22c55e"></div>
+    <span>Google Forms</span>
+    <span class="nav-badge" id="badge-gf" style="background:#22c55e">–</span>
+  </button>
+  <button class="nav-btn" onclick="showPage('src-agencyzoom',this)">
+    <div class="src-dot" style="background:#7c3aed"></div>
+    <span>Agency Zoom</span>
+    <span class="nav-badge" id="badge-az" style="background:#7c3aed">–</span>
+  </button>
+  <button class="nav-btn" onclick="showPage('src-upload',this)">
+    <div class="src-dot" style="background:#0d9488"></div>
+    <span>Upload File</span>
+    <span class="nav-badge" id="badge-ul" style="background:#0d9488">–</span>
+  </button>
+
+  <div class="nav-divider"></div>
+  <div class="aside-hd">Insurer PDFs</div>
+  <button class="nav-btn" onclick="showPage('insurers',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+    <span>Manage PDFs</span>
+    <span class="nav-badge green" id="badge-ins">0</span>
+  </button>
+  <button class="nav-btn" onclick="showPage('add-insurer',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v16m8-8H4"/></svg>
+    <span>Add Insurer PDF</span>
+  </button>
+</aside>
+
+<!-- ═══════════════════ MAIN ═══════════════════ -->
+<main>
+
+<!-- ── ALL SUBMISSIONS ── -->
+<div class="page active" id="page-submissions">
+  <h2 class="pg-title">All Submissions</h2>
+  <p class="pg-sub">Auto-polled every 5 min from all active sources. Click any submission to fill PDFs.</p>
+
+  <div id="setup-banner">
+    <h3>⚙️ System Setup</h3>
+    <div class="setup-grid" id="setup-items"></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card"><div class="num" id="stat-total">0</div><div class="lbl">Total</div></div>
+    <div class="stat-card"><div class="num" id="stat-new">0</div><div class="lbl">New</div></div>
+    <div class="stat-card"><div class="num" id="stat-done">0</div><div class="lbl">Filled</div></div>
+    <div class="stat-card"><div class="num" id="stat-ins-active">0</div><div class="lbl">Active PDFs</div></div>
+  </div>
+
+  <div class="src-tabs" id="src-tabs">
+    <button class="src-tab active" onclick="filterSource(null,this)">All <span class="tab-ct" id="tc-all">0</span></button>
+    <button class="src-tab" onclick="filterSource('jotform',this)">🔴 JotForm <span class="tab-ct" id="tc-jf">0</span></button>
+    <button class="src-tab" onclick="filterSource('google_forms',this)">🟢 Google <span class="tab-ct" id="tc-gf">0</span></button>
+    <button class="src-tab" onclick="filterSource('agencyzoom',this)">🟣 Agency Zoom <span class="tab-ct" id="tc-az">0</span></button>
+    <button class="src-tab" onclick="filterSource('file_upload',this)">🔵 Upload <span class="tab-ct" id="tc-ul">0</span></button>
+  </div>
+
+  <div id="sub-list"></div>
+</div>
+
+<!-- ── JOTFORM SOURCE ── -->
+<div class="page" id="page-src-jotform">
+  <h2 class="pg-title">🔴 JotForm</h2>
+  <p class="pg-sub">Auto-polled every 5 min. Add multiple forms below. Each pulls new responses automatically.</p>
+
+  <div class="src-status-grid">
+    <div class="src-status-card" id="jf-status-card">
+      <div class="ssc-name"><span class="ssc-icon">📋</span>JotForm API</div>
+      <div class="ssc-status" id="jf-status-text">Checking…</div>
+      <div class="ssc-last" id="jf-last-pull"></div>
+      <div class="ssc-actions">
+        <button class="btn btn-outline btn-sm" onclick="pullNow('jotform',this)">↻ Pull Now</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card-box">
+    <h3 style="font-size:.9rem;font-weight:700;margin-bottom:14px">➕ Add JotForm</h3>
+    <div class="form-row">
+      <label>Form Name</label>
+      <input id="jf-name" placeholder="e.g. Garage Application"/>
+    </div>
+    <div class="form-row">
+      <label>JotForm URL or ID</label>
+      <input id="jf-id" placeholder="https://www.jotform.com/build/260696751359066"/>
+      <div class="hint">Paste the full URL or just the numeric ID</div>
+    </div>
+    <button class="btn btn-primary" onclick="addJotForm()">Add Form</button>
+    <div id="jf-add-msg"></div>
+  </div>
+
+  <div style="margin-top:18px" id="jf-form-list"></div>
+</div>
+
+<!-- ── GOOGLE FORMS SOURCE ── -->
+<div class="page" id="page-src-google">
+  <h2 class="pg-title">🟢 Google Forms</h2>
+  <p class="pg-sub">Connect via a linked Google Sheet. Responses are polled automatically every 5 min.</p>
+
+  <div class="src-status-grid">
+    <div class="src-status-card" id="gf-status-card">
+      <div class="ssc-name"><span class="ssc-icon">📊</span>Google Sheets API</div>
+      <div class="ssc-status" id="gf-status-text">Checking…</div>
+      <div class="ssc-last" id="gf-last-pull"></div>
+      <div class="ssc-actions">
+        <button class="btn btn-outline btn-sm" onclick="pullNow('google_forms',this)">↻ Pull Now</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card-box">
+    <h3 style="font-size:.9rem;font-weight:700;margin-bottom:6px">Setup Instructions</h3>
+    <ol style="font-size:.79rem;color:var(--gray4);line-height:2;padding-left:18px;margin-bottom:14px">
+      <li>Create a service account in Google Cloud Console → enable Sheets API</li>
+      <li>Download the JSON credentials file → save as <code style="background:var(--gray1);padding:1px 5px;border-radius:4px">google_credentials.json</code> in the app folder</li>
+      <li>In Google Forms → Responses tab → link to a Google Sheet</li>
+      <li>Share that sheet with the service account email address (Viewer role)</li>
+      <li>Copy the Sheet ID from the URL and add it below</li>
+    </ol>
+    <div class="form-row">
+      <label>Form Name</label>
+      <input id="gf-name" placeholder="e.g. Commercial App Form"/>
+    </div>
+    <div class="form-row">
+      <label>Google Sheet ID</label>
+      <input id="gf-sheet" placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"/>
+      <div class="hint">From the sheet URL: …/spreadsheets/d/<strong>SHEET_ID</strong>/edit</div>
+    </div>
+    <button class="btn btn-green" onclick="addGoogleForm()">Add Google Form</button>
+    <div id="gf-add-msg"></div>
+  </div>
+
+  <div style="margin-top:18px" id="gf-form-list"></div>
+</div>
+
+<!-- ── AGENCY ZOOM SOURCE ── -->
+<div class="page" id="page-src-agencyzoom">
+  <h2 class="pg-title">🟣 Agency Zoom</h2>
+  <p class="pg-sub">Pulls contacts and leads from your Agency Zoom account automatically every 5 min.</p>
+
+  <div class="src-status-grid">
+    <div class="src-status-card" id="az-status-card">
+      <div class="ssc-name"><span class="ssc-icon">🏢</span>Agency Zoom API</div>
+      <div class="ssc-status" id="az-status-text">Checking…</div>
+      <div class="ssc-last" id="az-last-pull"></div>
+      <div class="ssc-actions">
+        <button class="btn btn-outline btn-sm" onclick="pullNow('agencyzoom',this)">↻ Pull Now</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card-box">
+    <h3 style="font-size:.9rem;font-weight:700;margin-bottom:6px">Connect Agency Zoom</h3>
+    <p style="font-size:.78rem;color:var(--gray4);margin-bottom:14px;line-height:1.6">
+      Add your Agency Zoom API key to the <code style="background:var(--gray1);padding:1px 5px;border-radius:4px">.env</code> file. Find it in Agency Zoom → Settings → Integrations → API.
+    </p>
+    <div style="background:var(--gray1);border-radius:8px;padding:12px 14px;font-size:.78rem;font-family:monospace;color:var(--gray4);line-height:2">
+      AZ_API_KEY=your_api_key_here<br>
+      AZ_API_SECRET=your_api_secret_here<br>
+      <span style="color:var(--gray3)"># Optional: override base URL if needed</span><br>
+      AZ_API_BASE=https://api.agencyzoom.org
+    </div>
+    <p style="font-size:.72rem;color:var(--gray3);margin-top:8px">Restart the app after updating .env. Auto-polling starts immediately.</p>
+  </div>
+
+  <div style="margin-top:16px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:16px">
+    <div style="font-size:.85rem;font-weight:700;margin-bottom:10px">Recent Agency Zoom Submissions</div>
+    <div id="az-sub-list"></div>
+  </div>
+</div>
+
+<!-- ── FILE UPLOAD SOURCE ── -->
+<div class="page" id="page-src-upload">
+  <h2 class="pg-title">🔵 Upload File</h2>
+  <p class="pg-sub">Drop any filled application document. AI extracts the data and creates a submission.</p>
+
+  <div class="card-box">
+    <div class="upload-zone" id="intake-zone" ondragover="event.preventDefault();this.classList.add('drag')" ondragleave="this.classList.remove('drag')" ondrop="handleIntakeDrop(event)">
+      <div class="uz-icon">📂</div>
+      <p><strong>Drag & drop</strong> or click to browse</p>
+      <div class="uz-types">PDF • Excel (.xlsx) • Word (.docx) • CSV • Images (JPG, PNG, TIFF)</div>
+      <input type="file" id="intake-file" accept=".pdf,.xlsx,.xls,.xlsm,.docx,.doc,.csv,.txt,.jpg,.jpeg,.png,.tiff,.bmp,.gif" onchange="handleIntakeFile(this.files[0])"/>
+    </div>
+    <div id="intake-status" style="margin-top:12px"></div>
+  </div>
+
+  <div style="margin-top:16px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:16px">
+    <div style="font-size:.85rem;font-weight:700;margin-bottom:10px">Recent Uploaded Submissions</div>
+    <div id="upload-sub-list"></div>
+  </div>
+</div>
+
+<!-- ── INSURER PDFs ── -->
+<div class="page" id="page-insurers">
+  <h2 class="pg-title">Insurer PDFs</h2>
+  <p class="pg-sub">Manage templates. Each PDF has an optional AI prompt that sets defaults and context for that insurer.</p>
+  <div id="ins-list"></div>
+</div>
+
+<!-- ── ADD INSURER PDF ── -->
+<div class="page" id="page-add-insurer">
+  <h2 class="pg-title">Add Insurer PDF</h2>
+  <p class="pg-sub">Upload a fillable PDF template. The AI Prompt is optional but makes filling much more accurate.</p>
+
+  <div class="card-box">
+    <div class="form-row">
+      <label>Insurer Name *</label>
+      <input id="new-ins-name" placeholder="e.g. Markel Specialty"/>
+    </div>
+    <div class="form-row">
+      <label>PDF Template *</label>
+      <div class="upload-zone" style="padding:18px" id="ins-upload-zone" ondragover="event.preventDefault();this.classList.add('drag')" ondragleave="this.classList.remove('drag')" ondrop="handleInsDrop(event)">
+        <div class="uz-icon">📄</div>
+        <p id="ins-upload-label"><strong>Drag & drop</strong> PDF or click to browse</p>
+        <input type="file" id="ins-pdf-file" accept=".pdf" onchange="insFileSelected(this.files[0])"/>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <label>AI Prompt <span style="font-size:.7rem;color:var(--gray3);font-weight:400">(optional — skip and add later)</span></label>
+      <textarea id="new-ins-prompt" class="prompt-box" style="min-height:140px" placeholder="Describe this insurer's form defaults, special rules, or pre-filled values that apply to every submission.
+
+Examples:
+• This is a Texas surplus lines form — always mark state as TX
+• Garage keepers limit default is $100,000
+• FEIN format must be XX-XXXXXXX with dash
+• Policy effective date should default to the first of next month
+• Coverage code for full dealers is 'GK-FD'"></textarea>
+      <div class="hint">This prompt is sent to the AI every time this insurer's PDF is filled. Use it to set defaults, correct field mappings, or add rules specific to this insurer.</div>
+    </div>
+
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn btn-primary" onclick="uploadInsurer()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Save Insurer PDF
+      </button>
+      <button class="btn btn-outline" onclick="showPage('insurers',document.querySelector('.nav-btn'))">Cancel</button>
+    </div>
+    <div id="ins-add-msg" style="margin-top:10px"></div>
+  </div>
+</div>
+
+</main><!-- /main -->
+</div><!-- /layout -->
+
+<!-- ═══════════════════ DETAIL PANEL ═══════════════════ -->
+<div id="detail-panel">
+  <div class="panel-hdr">
+    <div class="panel-hdr-info">
+      <h3 id="panel-name">—</h3>
+      <div class="pt" id="panel-meta">—</div>
+    </div>
+    <button class="panel-close" onclick="closePanel()">✕</button>
+  </div>
+  <div class="panel-body">
+    <div id="done-banner">
+      <div class="done-hd">✅ All PDFs filled &amp; emailed!</div>
+      <div class="done-sub" id="done-sub-text">Filled PDFs sent to tudeep@modealerins.com</div>
+      <div class="done-actions" id="done-dl-links"></div>
+    </div>
+    <div id="error-banner">
+      <div class="err-hd">⚠️ Some PDFs failed</div>
+      <div class="err-sub" id="error-detail"></div>
+    </div>
+
+    <div class="sec-lbl">Select Insurer PDFs to Fill</div>
+    <div id="panel-ins-list"></div>
+
+    <div class="fill-btn-row">
+      <button class="btn btn-green" id="fill-btn" onclick="triggerFill()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+        Fill Selected PDFs
+      </button>
+      <button class="btn btn-outline btn-sm" onclick="toggleFormData()">📋 View Form Data</button>
+    </div>
+
+    <div id="job-section" style="margin-top:12px"></div>
+
+    <div id="form-data-section" style="display:none">
+      <div class="sec-lbl" style="margin-top:14px">Applicant Data</div>
+      <table class="data-tbl" id="form-data-tbl"></table>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ PROMPT MODAL ═══════════════════ -->
+<div id="prompt-modal">
+  <div class="modal-box">
+    <div class="modal-hdr">
+      <div>
+        <h3>✏️ Edit AI Prompt</h3>
+        <div class="modal-sub" id="prompt-modal-sub">Insurer name</div>
+      </div>
+      <button class="modal-close" onclick="closePromptModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <textarea class="prompt-box" id="prompt-modal-text" placeholder="Describe defaults, rules, or pre-filled values for this insurer's PDF.
+
+Examples:
+• Always mark state as TX (Texas surplus lines)
+• Garage keepers limit defaults to $100,000
+• FEIN must include dash: XX-XXXXXXX
+• Policy effective date = first day of next month
+• Full dealer coverage code is 'GK-FD'"></textarea>
+      <div class="prompt-hint">
+        💡 This is sent to the AI every time this PDF is filled. Include:<br>
+        • Default field values (coverage limits, state, codes)<br>
+        • Formatting rules (date format, FEIN format)<br>
+        • Business logic specific to this insurer<br>
+        • Any fields that should always be the same value
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closePromptModal()">Cancel</button>
+      <button class="btn btn-purple" onclick="savePrompt()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        Save Prompt
+      </button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- ═══════════════════ JAVASCRIPT ═══════════════════ -->
+<script>
+// ── STATE ──────────────────────────────────────────────────────
+let allSubs      = [];
+let allInsurers  = [];
+let allForms     = [];
+let currentSub   = null;
+let activeFilter = null;
+let pollTimer    = null;
+let editingInsId = null;   // for prompt modal
+
+// ── INIT ───────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  loadStatus();
+  loadSubmissions();
+  loadInsurers();
+  loadForms();
+  // Auto-refresh submissions every 30s
+  setInterval(() => { loadSubmissions(true); loadStatus(); }, 30000);
+});
+
+// ── NAVIGATION ─────────────────────────────────────────────────
+function showPage(id, btn) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  const page = document.getElementById('page-' + id);
+  if (page) page.classList.add('active');
+  if (btn) btn.classList.add('active');
+
+  // Load page-specific data
+  if (id === 'insurers') renderInsurers();
+  if (id === 'src-jotform') renderFormList('jotform');
+  if (id === 'src-google')  renderFormList('google_forms');
+  if (id === 'src-agencyzoom') renderAZSubs();
+  if (id === 'src-upload')  renderUploadSubs();
+}
+
+// ── STATUS ─────────────────────────────────────────────────────
+async function loadStatus() {
+  try {
+    const s = await fetch('/api/status').then(r => r.json());
+
+    // Header pills
+    const pills = document.getElementById('hdr-pills');
+    pills.innerHTML = `
+      <span class="hdr-pill ${s.openai_ai ? 'pill-ok':'pill-err'}">OpenAI</span>
+      <span class="hdr-pill ${s.email_smtp ? 'pill-ok':'pill-err'}">Email</span>
+      <span class="hdr-pill ${(s.jotform_api||s.agencyzoom_api||s.google_forms) ? 'pill-ok':'pill-warn'}">Sources</span>
+      <span class="hdr-pill ${s.active_insurers>0 ? 'pill-ok':'pill-err'}">${s.active_insurers} PDFs</span>`;
+
+    // Setup banner
+    const items = [
+      { label:'OpenAI API', ok: s.openai_ai },
+      { label:'Email (SMTP)', ok: s.email_smtp },
+      { label:'JotForm API', ok: s.jotform_api },
+      { label:'Agency Zoom', ok: s.agencyzoom_api },
+      { label:'Google Forms', ok: s.google_forms },
+      { label:`${s.active_insurers} Insurer PDF${s.active_insurers!==1?'s':''}`, ok: s.active_insurers>0 },
+    ];
+    document.getElementById('setup-items').innerHTML = items.map(it => `
+      <div class="setup-item">
+        <div class="si-dot ${it.ok?'dot-ok':'dot-no'}"></div>
+        <div>${it.label}</div>
+      </div>`).join('');
+    document.getElementById('setup-banner').className = s.ready ? 'ok' : '';
+
+    // Source status badges
+    document.getElementById('badge-ins').textContent = s.active_insurers;
+    document.getElementById('stat-ins-active').textContent = s.active_insurers;
+
+    // Source status cards
+    updateSourceCard('jf', s.jotform_api, s.pull_log?.jotform);
+    updateSourceCard('gf', s.google_forms, s.pull_log?.google_forms);
+    updateSourceCard('az', s.agencyzoom_api, s.pull_log?.agencyzoom);
+
+    // Poll indicator
+    const lastRun = Object.values(s.poll_status || {}).map(v=>v.last_run).filter(Boolean).sort().pop();
+    document.getElementById('poll-text').textContent = lastRun
+      ? `Last poll: ${timeAgo(lastRun)}`
+      : 'Auto-polling active';
+  } catch(e) { /* silent */ }
+}
+
+function updateSourceCard(prefix, connected, log) {
+  const card = document.getElementById(prefix + '-status-card');
+  const text = document.getElementById(prefix + '-status-text');
+  const last = document.getElementById(prefix + '-last-pull');
+  if (!card) return;
+  card.className = 'src-status-card ' + (connected ? 'connected' : '');
+  text.textContent = connected ? '✅ Connected' : '❌ Not configured — see .env';
+  last.textContent = log?.last_pulled
+    ? `Last pulled: ${timeAgo(log.last_pulled)} — ${log.last_count ?? 0} new`
+    : log?.last_error ? `Error: ${log.last_error.slice(0,60)}` : 'Not yet polled';
+}
+
+// ── SUBMISSIONS ────────────────────────────────────────────────
+async function loadSubmissions(silent=false) {
+  const subs = await fetch('/api/submissions').then(r => r.json()).catch(()=>[]);
+  allSubs = subs;
+
+  // Tab counts
+  const counts = { jotform:0, google_forms:0, agencyzoom:0, file_upload:0 };
+  subs.forEach(s => { if (counts[s.source] !== undefined) counts[s.source]++; });
+  document.getElementById('tc-all').textContent  = subs.length;
+  document.getElementById('tc-jf').textContent   = counts.jotform;
+  document.getElementById('tc-gf').textContent   = counts.google_forms;
+  document.getElementById('tc-az').textContent   = counts.agencyzoom;
+  document.getElementById('tc-ul').textContent   = counts.file_upload;
+
+  // Nav badges
+  document.getElementById('badge-total').textContent = subs.length;
+  document.getElementById('badge-jf').textContent    = counts.jotform  || '–';
+  document.getElementById('badge-gf').textContent    = counts.google_forms || '–';
+  document.getElementById('badge-az').textContent    = counts.agencyzoom || '–';
+  document.getElementById('badge-ul').textContent    = counts.file_upload || '–';
+
+  // Stats
+  document.getElementById('stat-total').textContent = subs.length;
+  document.getElementById('stat-new').textContent   = subs.filter(s=>s.status==='new').length;
+  document.getElementById('stat-done').textContent  = subs.filter(s=>s.status==='done'||s.status==='email_failed').length;
+
+  renderSubList();
+  if (!silent && currentSub) refreshPanel(currentSub.id);
+}
+
+function filterSource(src, btn) {
+  activeFilter = src;
+  document.querySelectorAll('.src-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderSubList();
+}
+
+function renderSubList() {
+  const filtered = activeFilter ? allSubs.filter(s => s.source === activeFilter) : allSubs;
+  const container = document.getElementById('sub-list');
+  if (!filtered.length) {
+    container.innerHTML = '<div class="empty"><div class="icon">📭</div>No submissions yet — sources are auto-polled every 5 min</div>';
+    return;
+  }
+  container.innerHTML = filtered.map(sub => {
+    const initial = (sub.applicant||'?')[0].toUpperCase();
+    const src = sub.source || 'jotform';
+    const srcLabel = { jotform:'JotForm', google_forms:'Google', agencyzoom:'AgencyZoom', file_upload:'Upload' }[src] || src;
+    const srcClass = 'src-' + src;
+    return `<div class="sub-item ${currentSub?.id===sub.id?'selected':''}" onclick="openPanel(${sub.id})">
+      <div class="sub-avatar">${initial}</div>
+      <div class="sub-info">
+        <div class="sub-name">${esc(sub.applicant||'Unknown')}</div>
+        <div class="sub-meta">
+          <span class="src-badge ${srcClass}">${srcLabel}</span>
+          <span>${fmtDate(sub.received_at)}</span>
+        </div>
+      </div>
+      <span class="badge badge-${sub.status}">${sub.status}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderAZSubs() {
+  const subs = allSubs.filter(s => s.source === 'agencyzoom');
+  const el   = document.getElementById('az-sub-list');
+  if (!subs.length) { el.innerHTML = '<div class="empty" style="padding:24px"><div class="icon">🏢</div>No Agency Zoom submissions yet</div>'; return; }
+  el.innerHTML = subs.slice(0,5).map(s => `
+    <div class="sub-item" onclick="openPanel(${s.id})">
+      <div class="sub-avatar">${(s.applicant||'?')[0].toUpperCase()}</div>
+      <div class="sub-info"><div class="sub-name">${esc(s.applicant||'Unknown')}</div>
+      <div class="sub-meta">${fmtDate(s.received_at)}</div></div>
+      <span class="badge badge-${s.status}">${s.status}</span>
+    </div>`).join('');
+}
+
+function renderUploadSubs() {
+  const subs = allSubs.filter(s => s.source === 'file_upload');
+  const el   = document.getElementById('upload-sub-list');
+  if (!subs.length) { el.innerHTML = '<div class="empty" style="padding:24px"><div class="icon">📂</div>No uploaded files yet</div>'; return; }
+  el.innerHTML = subs.slice(0,5).map(s => `
+    <div class="sub-item" onclick="openPanel(${s.id})">
+      <div class="sub-avatar">${(s.applicant||'?')[0].toUpperCase()}</div>
+      <div class="sub-info"><div class="sub-name">${esc(s.applicant||'Unknown')}</div>
+      <div class="sub-meta">${fmtDate(s.received_at)}</div></div>
+      <span class="badge badge-${s.status}">${s.status}</span>
+    </div>`).join('');
+}
+
+// ── DETAIL PANEL ───────────────────────────────────────────────
+async function openPanel(subId) {
+  currentSub = null;
+  const panel = document.getElementById('detail-panel');
+  panel.classList.add('open');
+  document.getElementById('done-banner').classList.remove('show');
+  document.getElementById('error-banner').classList.remove('show');
+  document.getElementById('job-section').innerHTML = '';
+  document.getElementById('form-data-section').style.display = 'none';
+
+  const sub = await fetch(`/api/submissions/${subId}`).then(r => r.json()).catch(()=>null);
+  if (!sub) return;
+  currentSub = sub;
+  renderSubList(); // highlight selected
+
+  document.getElementById('panel-name').textContent  = sub.applicant || 'Unknown';
+  const srcLabel = { jotform:'JotForm', google_forms:'Google Forms', agencyzoom:'Agency Zoom', file_upload:'Uploaded File' }[sub.source] || sub.source;
+  document.getElementById('panel-meta').textContent  = `${srcLabel} · ${fmtDate(sub.received_at)} · #${sub.id}`;
+
+  // Insurer checkboxes
+  renderPanelInsurers();
+  renderJobs(sub.jobs || []);
+  showCompletionState(sub);
+
+  // Form data table
+  const tbl = document.getElementById('form-data-tbl');
+  const d   = sub.form_data || {};
+  tbl.innerHTML = Object.entries(d).filter(([k]) => !k.startsWith('_')).map(([k,v]) =>
+    `<tr><td>${esc(k)}</td><td>${esc(String(v))}</td></tr>`).join('');
+}
+
+async function refreshPanel(subId) {
+  const sub = await fetch(`/api/submissions/${subId}`).then(r => r.json()).catch(()=>null);
+  if (!sub) return;
+  currentSub = sub;
+  renderJobs(sub.jobs || []);
+  showCompletionState(sub);
+}
+
+function closePanel() {
+  document.getElementById('detail-panel').classList.remove('open');
+  currentSub = null;
+  renderSubList();
+}
+
+function renderPanelInsurers() {
+  const el = document.getElementById('panel-ins-list');
+  const enabled = allInsurers.filter(i => i.enabled && i.pdf_ok);
+  if (!enabled.length) {
+    el.innerHTML = '<div style="font-size:.8rem;color:var(--gray3)">No enabled insurer PDFs — add one in Insurer PDFs section.</div>';
+    return;
+  }
+  el.innerHTML = enabled.map(ins => `
+    <label class="ins-check" id="chk-${ins.id}">
+      <input type="checkbox" id="cb-${ins.id}" checked/>
+      <span class="ins-name">${esc(ins.name)}</span>
+      ${ins.has_prompt ? '<span class="ins-prompt-tag">AI Prompt ✓</span>' : ''}
+    </label>`).join('');
+  el.querySelectorAll('.ins-check').forEach(lbl => {
+    lbl.addEventListener('click', () => lbl.classList.toggle('checked'));
+    lbl.classList.add('checked');
+  });
+}
+
+function showCompletionState(sub) {
+  const done  = document.getElementById('done-banner');
+  const err   = document.getElementById('error-banner');
+  const links = document.getElementById('done-dl-links');
+  done.classList.remove('show');
+  err.classList.remove('show');
+
+  const jobs = sub.jobs || [];
+  const doneJobs  = jobs.filter(j => j.status === 'done');
+  const errorJobs = jobs.filter(j => j.status === 'error');
+
+  if (doneJobs.length) {
+    done.classList.add('show');
+    document.getElementById('done-sub-text').textContent =
+      sub.status === 'email_failed'
+        ? `${doneJobs.length} PDF(s) filled — email delivery failed, use downloads below`
+        : `${doneJobs.length} PDF(s) filled & emailed to ${sub.applicant}`;
+    links.innerHTML = doneJobs.map(j => `
+      <a class="dl-btn" href="/api/download/${sub.id}/${j.id}" target="_blank">
+        <span class="dl-icon">📄</span>
+        <span class="dl-name">${esc(j.insurer)}</span>
+        <span class="dl-arrow">⬇ Download</span>
+      </a>`).join('');
+  }
+  if (errorJobs.length) {
+    err.classList.add('show');
+    document.getElementById('error-detail').innerHTML =
+      errorJobs.map(j => `<b>${esc(j.insurer)}</b>: ${esc(j.error||'Unknown error')}`).join('<br>');
+  }
+}
+
+function renderJobs(jobs) {
+  const el = document.getElementById('job-section');
+  if (!jobs.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="sec-lbl">Fill Progress</div>` +
+    jobs.map(j => `
+      <div class="job-row">
+        <div class="jd jd-${j.status}"></div>
+        <span style="flex:1">${esc(j.insurer)}</span>
+        <span style="font-size:.73rem;color:var(--gray3)">${j.status}</span>
+      </div>`).join('');
+}
+
+function toggleFormData() {
+  const el = document.getElementById('form-data-section');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+
+// ── FILL ───────────────────────────────────────────────────────
+async function triggerFill() {
+  if (!currentSub) return;
+  const selected = allInsurers
+    .filter(i => i.enabled && i.pdf_ok && document.getElementById('cb-' + i.id)?.checked)
+    .map(i => i.id);
+  if (!selected.length) { toast('Select at least one insurer PDF', 'warn'); return; }
+
+  document.getElementById('done-banner').classList.remove('show');
+  document.getElementById('error-banner').classList.remove('show');
+
+  const btn = document.getElementById('fill-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<div class="spinner"></div> Filling…';
+
+  await fetch('/api/fill', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ submission_id: currentSub.id, insurer_ids: selected })
+  });
+
+  // Poll for completion
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    const sub = await fetch(`/api/submissions/${currentSub.id}`).then(r => r.json()).catch(()=>null);
+    if (!sub) return;
+    currentSub = sub;
+    renderJobs(sub.jobs || []);
+    if (sub.status === 'done' || sub.status === 'error' || sub.status === 'email_failed') {
+      clearInterval(pollTimer);
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Fill Selected PDFs';
+      showCompletionState(sub);
+      loadSubmissions(true);
+    }
+  }, 3000);
+}
+
+// ── INSURERS ───────────────────────────────────────────────────
+async function loadInsurers() {
+  allInsurers = await fetch('/api/insurers').then(r => r.json()).catch(()=>[]);
+  document.getElementById('badge-ins').textContent = allInsurers.filter(i=>i.enabled&&i.pdf_ok).length;
+}
+
+function renderInsurers() {
+  const el = document.getElementById('ins-list');
+  if (!allInsurers.length) {
+    el.innerHTML = '<div class="empty"><div class="icon">📄</div>No insurer PDFs yet — add one!</div>';
+    return;
+  }
+  el.innerHTML = allInsurers.map(ins => `
+    <div class="mgmt-card" id="ins-card-${ins.id}">
+      <div class="mgmt-icon">${ins.pdf_ok ? '📄' : '❌'}</div>
+      <div class="mgmt-info">
+        <div class="mgmt-name">${esc(ins.name)}</div>
+        <div class="mgmt-sub">${ins.pdf_ok ? 'Template ready' : 'PDF file not found'}</div>
+        ${ins.has_prompt
+          ? `<div class="mgmt-prompt-preview">🤖 ${esc(ins.prompt.trim().split('\n')[0].slice(0,80))}…</div>`
+          : `<div class="mgmt-prompt-preview" style="color:var(--gray3)">No AI prompt set — click Edit Prompt to add one</div>`}
+      </div>
+      <div class="mgmt-actions">
+        <button class="btn btn-purple btn-sm" onclick="openPromptModal('${ins.id}','${esc(ins.name)}')">
+          ${ins.has_prompt ? '✏️ Edit Prompt' : '➕ Add Prompt'}
+        </button>
+        <button class="toggle-btn ${ins.enabled?'on':'off'}" id="tog-${ins.id}" onclick="toggleInsurer('${ins.id}')"></button>
+      </div>
+    </div>`).join('');
+}
+
+async function toggleInsurer(insId) {
+  const r = await fetch(`/api/insurers/${insId}/toggle`, {method:'POST'}).then(r=>r.json());
+  const btn = document.getElementById('tog-' + insId);
+  if (btn) { btn.className = 'toggle-btn ' + (r.enabled ? 'on' : 'off'); }
+  await loadInsurers();
+  renderInsurers();
+}
+
+let insFileObj = null;
+function insFileSelected(file) {
+  insFileObj = file;
+  document.getElementById('ins-upload-label').innerHTML =
+    `<strong>✅ ${esc(file.name)}</strong> selected`;
+}
+function handleInsDrop(e) {
+  e.preventDefault();
+  document.getElementById('ins-upload-zone').classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) { insFileObj = file; document.getElementById('ins-upload-label').innerHTML = `<strong>✅ ${esc(file.name)}</strong>`; }
+}
+
+async function uploadInsurer() {
+  const name   = document.getElementById('new-ins-name').value.trim();
+  const prompt = document.getElementById('new-ins-prompt').value.trim();
+  const msg    = document.getElementById('ins-add-msg');
+  if (!name)      { msg.innerHTML = '<span class="error-msg">Insurer name is required</span>'; return; }
+  if (!insFileObj){ msg.innerHTML = '<span class="error-msg">Please select a PDF file</span>'; return; }
+  const fd = new FormData();
+  fd.append('file', insFileObj);
+  fd.append('name', name);
+  fd.append('prompt', prompt);
+  msg.innerHTML = '<span style="color:var(--gray3);font-size:.8rem">Uploading & scanning fields…</span>';
+  const r = await fetch('/api/insurers/upload', {method:'POST', body:fd}).then(r=>r.json());
+  if (r.error) { msg.innerHTML = `<span class="error-msg">${esc(r.error)}</span>`; return; }
+  msg.innerHTML = `<span class="success-msg">✅ ${esc(r.name)} added — ${r.field_count} fillable fields found</span>`;
+  document.getElementById('new-ins-name').value = '';
+  document.getElementById('new-ins-prompt').value = '';
+  document.getElementById('ins-upload-label').innerHTML = '<strong>Drag & drop</strong> PDF or click to browse';
+  insFileObj = null;
+  await loadInsurers();
+}
+
+// ── PROMPT MODAL ───────────────────────────────────────────────
+function openPromptModal(insId, insName) {
+  editingInsId = insId;
+  const ins = allInsurers.find(i => i.id === insId);
+  document.getElementById('prompt-modal-sub').textContent = insName;
+  document.getElementById('prompt-modal-text').value = ins?.prompt || '';
+  document.getElementById('prompt-modal').classList.add('open');
+  setTimeout(() => document.getElementById('prompt-modal-text').focus(), 100);
+}
+
+function closePromptModal() {
+  document.getElementById('prompt-modal').classList.remove('open');
+  editingInsId = null;
+}
+
+async function savePrompt() {
+  if (!editingInsId) return;
+  const prompt = document.getElementById('prompt-modal-text').value.trim();
+  const r = await fetch(`/api/insurers/${editingInsId}/prompt`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ prompt })
+  }).then(r => r.json());
+  if (r.error) { toast(r.error, 'error'); return; }
+  toast(prompt ? '✅ Prompt saved' : 'Prompt cleared', 'success');
+  closePromptModal();
+  await loadInsurers();
+  renderInsurers();
+  renderPanelInsurers();
+}
+
+// Close modal on backdrop click
+document.getElementById('prompt-modal').addEventListener('click', function(e) {
+  if (e.target === this) closePromptModal();
+});
+
+// ── FORMS (JotForm + Google) ────────────────────────────────────
+async function loadForms() {
+  allForms = await fetch('/api/forms').then(r=>r.json()).catch(()=>[]);
+}
+
+function renderFormList(type) {
+  loadForms().then(() => {
+    const forms = allForms.filter(f => (f.type||'jotform') === type);
+    const listId = type === 'jotform' ? 'jf-form-list' : 'gf-form-list';
+    const el = document.getElementById(listId);
+    if (!el) return;
+    if (!forms.length) { el.innerHTML = '<div class="empty" style="padding:24px"><div class="icon">📋</div>No forms added yet</div>'; return; }
+    el.innerHTML = forms.map(fm => `
+      <div class="mgmt-card">
+        <div class="mgmt-icon">${type==='jotform'?'🔴':'🟢'}</div>
+        <div class="mgmt-info">
+          <div class="mgmt-name">${esc(fm.name)}</div>
+          <div class="mgmt-sub">${type==='jotform'? 'ID: '+fm.form_id : 'Sheet: '+fm.sheet_id}</div>
+        </div>
+        <div class="mgmt-actions">
+          <button class="toggle-btn ${fm.enabled?'on':'off'}" onclick="toggleForm('${fm.id}', this)"></button>
+          <button class="btn btn-outline btn-sm" onclick="deleteForm('${fm.id}')">🗑</button>
+        </div>
+      </div>`).join('');
+  });
+}
+
+async function addJotForm() {
+  let raw  = document.getElementById('jf-id').value.trim();
+  const name = document.getElementById('jf-name').value.trim();
+  const msg  = document.getElementById('jf-add-msg');
+  const m    = raw.match(/(\d{10,})/);
+  if (!m) { msg.innerHTML = '<span class="error-msg">Enter a valid JotForm URL or numeric ID</span>'; return; }
+  if (!name) { msg.innerHTML = '<span class="error-msg">Form name is required</span>'; return; }
+  const r = await fetch('/api/forms', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ name, form_id: m[1], type:'jotform' })
+  }).then(r=>r.json());
+  if (r.error) { msg.innerHTML = `<span class="error-msg">${esc(r.error)}</span>`; return; }
+  msg.innerHTML = `<span class="success-msg">✅ ${esc(name)} added — will auto-poll every 5 min</span>`;
+  document.getElementById('jf-name').value = '';
+  document.getElementById('jf-id').value   = '';
+  await loadForms();
+  renderFormList('jotform');
+}
+
+async function addGoogleForm() {
+  const name    = document.getElementById('gf-name').value.trim();
+  const sheetId = document.getElementById('gf-sheet').value.trim();
+  const msg     = document.getElementById('gf-add-msg');
+  if (!name)    { msg.innerHTML = '<span class="error-msg">Form name is required</span>'; return; }
+  if (!sheetId) { msg.innerHTML = '<span class="error-msg">Sheet ID is required</span>'; return; }
+  const r = await fetch('/api/forms', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ name, sheet_id: sheetId, type:'google_forms' })
+  }).then(r=>r.json());
+  if (r.error) { msg.innerHTML = `<span class="error-msg">${esc(r.error)}</span>`; return; }
+  msg.innerHTML = `<span class="success-msg">✅ ${esc(name)} added</span>`;
+  document.getElementById('gf-name').value  = '';
+  document.getElementById('gf-sheet').value = '';
+  await loadForms();
+  renderFormList('google_forms');
+}
+
+async function toggleForm(fid, btn) {
+  const r = await fetch(`/api/forms/${fid}/toggle`, {method:'POST'}).then(r=>r.json());
+  if (btn) btn.className = 'toggle-btn ' + (r.enabled ? 'on' : 'off');
+  await loadForms();
+}
+
+async function deleteForm(fid) {
+  if (!confirm('Remove this form from auto-polling?')) return;
+  await fetch(`/api/forms/${fid}`, {method:'DELETE'});
+  await loadForms();
+  renderFormList('jotform');
+  renderFormList('google_forms');
+  toast('Form removed', 'info');
+}
+
+// ── MANUAL PULL ────────────────────────────────────────────────
+async function pullNow(source, btn) {
+  btn.disabled = true;
+  btn.textContent = '↻ Pulling…';
+  const r = await fetch('/api/pull', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ source })
+  }).then(r=>r.json());
+  btn.disabled = false;
+  btn.textContent = '↻ Pull Now';
+  const n = r.total_new || 0;
+  toast(n ? `✅ ${n} new submission(s) imported` : 'No new submissions', n ? 'success' : 'info');
+  if (n) loadSubmissions();
+  loadStatus();
+}
+
+// ── FILE INTAKE UPLOAD ─────────────────────────────────────────
+function handleIntakeDrop(e) {
+  e.preventDefault();
+  document.getElementById('intake-zone').classList.remove('drag');
+  const file = e.dataTransfer.files[0];
+  if (file) processIntakeFile(file);
+}
+function handleIntakeFile(file) { if (file) processIntakeFile(file); }
+
+async function processIntakeFile(file) {
+  const status = document.getElementById('intake-status');
+  status.innerHTML = `<div style="font-size:.82rem;color:var(--gray4)">⏳ Extracting data from <strong>${esc(file.name)}</strong>…</div>`;
+  const fd = new FormData();
+  fd.append('file', file);
+  const r = await fetch('/api/upload-submission', {method:'POST', body:fd}).then(r=>r.json()).catch(e=>({error:String(e)}));
+  if (r.error) {
+    status.innerHTML = `<div class="error-msg">❌ ${esc(r.error)}</div>`;
+    return;
+  }
+  status.innerHTML = `<div class="success-msg">✅ Created submission #${r.id} for <strong>${esc(r.applicant)}</strong> — ${r.fields_extracted} fields extracted</div>`;
+  document.getElementById('intake-file').value = '';
+  await loadSubmissions();
+  renderUploadSubs();
+  setTimeout(() => openPanel(r.id), 500);
+}
+
+// ── HELPERS ────────────────────────────────────────────────────
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+function timeAgo(iso) {
+  const sec = Math.floor((Date.now() - new Date(iso)) / 1000);
+  if (sec < 60)   return 'just now';
+  if (sec < 3600) return `${Math.floor(sec/60)}m ago`;
+  if (sec < 86400)return `${Math.floor(sec/3600)}h ago`;
+  return `${Math.floor(sec/86400)}d ago`;
+}
+
+let toastTimer;
+function toast(msg, type='info') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast-${type}`;
+  el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.style.display = 'none', 3200);
+}
+</script>
+</body>
+</html>

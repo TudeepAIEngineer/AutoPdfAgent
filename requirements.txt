@@ -1,0 +1,14 @@
+# Core
+flask>=3.0.0
+pypdf>=4.0.0
+openai>=1.30.0
+requests>=2.31.0
+python-dotenv>=1.0.0
+
+# File upload parsing
+openpyxl>=3.1.0          # Excel (.xlsx) support
+python-docx>=1.1.0       # Word (.docx) support
+
+# Google Forms / Sheets integration (optional)
+gspread>=6.0.0           # Google Sheets API client
+google-auth>=2.29.0      # Service account authentication

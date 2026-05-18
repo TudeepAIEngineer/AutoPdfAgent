@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: amwins-autofill
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false        # set in Render dashboard
+      - key: OPENAI_MODEL
+        value: gpt-4o
+      - key: JOTFORM_API_KEY
+        sync: false
+      - key: AZ_API_KEY
+        sync: false
+      - key: AZ_API_SECRET
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: RECIPIENT_EMAIL
+        value: tudeep@modealerins.com
+      - key: POLL_INTERVAL
+        value: "300"
+      - key: PORT
+        value: "10000"     # Render assigns 10000 by default
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1

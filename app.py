@@ -1,0 +1,1287 @@
+"""
+Multi-Source Insurance Auto-Fill System
+========================================
+Supported input sources (all auto-polled):
+  • JotForm          — pull via JotForm REST API
+  • Google Forms     — pull via linked Google Sheet (service account)
+  • Agency Zoom      — pull contacts/leads from AZ API
+  • File Upload      — drag-and-drop PDF, Excel, Word, CSV, or image
+
+Features:
+  • Auto-polling every 5 min (all sources, background thread)
+  • Dashboard with per-source sections & submission list
+  • AI maps any source data → up to 10 insurer PDFs
+  • Filled PDFs saved to disk + emailed to tudeep@modealerins.com
+  • Per-insurer download links in the Done banner
+
+Run:
+    pip install -r requirements.txt
+    python app.py
+    Open: http://localhost:5000
+"""
+
+import base64, csv, io, json, logging, os, re, smtplib, sqlite3
+import threading, time, traceback, warnings
+from datetime import datetime
+from email import encoders
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+
+warnings.filterwarnings("ignore")
+
+import requests as http_requests
+from flask import Flask, jsonify, request, send_from_directory, send_file
+from openai import OpenAI
+from pypdf import PdfReader, PdfWriter
+
+# Optional deps — gracefully degrade if not installed
+try:
+    import openpyxl
+    OPENPYXL_OK = True
+except ImportError:
+    OPENPYXL_OK = False
+
+try:
+    from docx import Document as DocxDocument
+    DOCX_OK = True
+except ImportError:
+    DOCX_OK = False
+
+try:
+    import gspread
+    from google.oauth2.service_account import Credentials as GCredentials
+    GSPREAD_OK = True
+except ImportError:
+    GSPREAD_OK = False
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CONFIG
+# ─────────────────────────────────────────────────────────────────────────────
+CONFIG = {
+    # AI
+    "OPENAI_API_KEY":         os.getenv("OPENAI_API_KEY",   "YOUR_OPENAI_API_KEY"),
+    "OPENAI_MODEL":           os.getenv("OPENAI_MODEL",     "gpt-4o"),
+    # Email
+    "SMTP_HOST":              os.getenv("SMTP_HOST",        "smtp.gmail.com"),
+    "SMTP_PORT":              int(os.getenv("SMTP_PORT",    "587")),
+    "SMTP_USER":              os.getenv("SMTP_USER",        "YOUR_GMAIL@gmail.com"),
+    "SMTP_PASSWORD":          os.getenv("SMTP_PASSWORD",    "YOUR_APP_PASSWORD"),
+    "RECIPIENT_EMAIL":        os.getenv("RECIPIENT_EMAIL",  "tudeep@modealerins.com"),
+    # Files — on Render/Railway a persistent disk is mounted at /data
+    # Set DATA_DIR=/data in your cloud env vars to persist files across restarts
+    "DATA_DIR":               os.getenv("DATA_DIR",         ""),
+    "INSURERS_FILE":          os.getenv("INSURERS_FILE",    "insurers.json"),
+    "FORMS_FILE":             os.getenv("FORMS_FILE",       "forms.json"),
+    "DB_PATH":                os.getenv("DB_PATH",          "submissions.db"),
+    "FILLED_DIR":             os.getenv("FILLED_DIR",       "filled"),
+    "PORT":                   int(os.getenv("PORT",         "5000")),
+    # JotForm
+    "JOTFORM_API_KEY":        os.getenv("JOTFORM_API_KEY",  ""),
+    # Agency Zoom
+    "AZ_API_KEY":             os.getenv("AZ_API_KEY",       ""),
+    "AZ_API_SECRET":          os.getenv("AZ_API_SECRET",    ""),
+    "AZ_API_BASE":            os.getenv("AZ_API_BASE",      "https://api.agencyzoom.org"),
+    # Google (service account JSON path)
+    "GOOGLE_CREDENTIALS_FILE": os.getenv("GOOGLE_CREDENTIALS_FILE", "google_credentials.json"),
+    # Auto-poll interval (seconds)
+    "POLL_INTERVAL":          int(os.getenv("POLL_INTERVAL", "300")),  # 5 min default
+}
+
+# If DATA_DIR is set (e.g. Render persistent disk at /data), re-route runtime
+# files there so they survive restarts. Static assets (pdfs/) stay in the repo.
+_data = Path(CONFIG["DATA_DIR"]) if CONFIG["DATA_DIR"] else Path(".")
+if CONFIG["DATA_DIR"]:
+    CONFIG["DB_PATH"]    = str(_data / "submissions.db")
+    CONFIG["FILLED_DIR"] = str(_data / "filled")
+
+FILLED_DIR    = Path(CONFIG["FILLED_DIR"])
+UPLOAD_FOLDER = Path("pdfs")
+INTAKE_FOLDER = _data / "intake"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[logging.FileHandler("autofill.log"), logging.StreamHandler()],
+)
+logger = logging.getLogger(__name__)
+
+app = Flask(__name__, static_folder="static")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# DATABASE
+# ─────────────────────────────────────────────────────────────────────────────
+def get_db():
+    conn = sqlite3.connect(CONFIG["DB_PATH"])
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    with get_db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS submissions (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                received_at TEXT NOT NULL,
+                applicant   TEXT,
+                form_id     TEXT,
+                source      TEXT DEFAULT 'jotform',
+                raw_data    TEXT NOT NULL,
+                status      TEXT NOT NULL DEFAULT 'new',
+                jobs        TEXT NOT NULL DEFAULT '[]',
+                updated_at  TEXT,
+                external_id TEXT UNIQUE
+            )""")
+        # Migrate older DBs
+        for col in ("external_id TEXT UNIQUE", "source TEXT DEFAULT 'jotform'",
+                    "form_id TEXT", "jotform_id TEXT UNIQUE"):
+            try: db.execute(f"ALTER TABLE submissions ADD COLUMN {col}")
+            except Exception: pass
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS pull_log (
+                source      TEXT PRIMARY KEY,
+                last_pulled TEXT,
+                last_count  INTEGER DEFAULT 0,
+                last_error  TEXT
+            )""")
+        db.commit()
+    logger.info("Database ready")
+
+def save_submission(applicant, raw_data, external_id=None, form_id=None, source="jotform"):
+    with get_db() as db:
+        cur = db.execute(
+            "INSERT INTO submissions (received_at,applicant,form_id,source,raw_data,status,external_id) VALUES (?,?,?,?,?,?,?)",
+            (datetime.now().isoformat(), applicant, form_id, source, json.dumps(raw_data), "new", external_id),
+        )
+        db.commit()
+        return cur.lastrowid
+
+def get_submission(sub_id):
+    with get_db() as db:
+        row = db.execute("SELECT * FROM submissions WHERE id=?", (sub_id,)).fetchone()
+        return dict(row) if row else None
+
+def list_submissions(limit=200, source=None):
+    with get_db() as db:
+        if source:
+            rows = db.execute(
+                "SELECT * FROM submissions WHERE source=? ORDER BY received_at DESC LIMIT ?",
+                (source, limit)).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM submissions ORDER BY received_at DESC LIMIT ?",
+                (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+def update_submission(sub_id, status, jobs):
+    with get_db() as db:
+        db.execute("UPDATE submissions SET status=?,jobs=?,updated_at=? WHERE id=?",
+                   (status, json.dumps(jobs), datetime.now().isoformat(), sub_id))
+        db.commit()
+
+def get_known_external_ids():
+    with get_db() as db:
+        rows = db.execute("SELECT external_id FROM submissions WHERE external_id IS NOT NULL").fetchall()
+        return {r[0] for r in rows}
+
+def log_pull(source, count, error=None):
+    with get_db() as db:
+        db.execute("""INSERT INTO pull_log (source,last_pulled,last_count,last_error)
+                      VALUES (?,?,?,?)
+                      ON CONFLICT(source) DO UPDATE SET
+                        last_pulled=excluded.last_pulled,
+                        last_count=excluded.last_count,
+                        last_error=excluded.last_error""",
+                   (source, datetime.now().isoformat(), count, error))
+        db.commit()
+
+def get_pull_log():
+    with get_db() as db:
+        rows = db.execute("SELECT * FROM pull_log").fetchall()
+        return {r["source"]: dict(r) for r in rows}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FORMS / SOURCES REGISTRY
+# ─────────────────────────────────────────────────────────────────────────────
+def load_forms():
+    path = Path(CONFIG["FORMS_FILE"])
+    if not path.exists():
+        return []
+    with open(path) as f:
+        return json.load(f)
+
+def save_forms(forms):
+    with open(CONFIG["FORMS_FILE"], "w") as f:
+        json.dump(forms, f, indent=2)
+
+def get_enabled_forms(ftype=None):
+    forms = [fm for fm in load_forms() if fm.get("enabled", True)]
+    if ftype:
+        forms = [f for f in forms if f.get("type", "jotform") == ftype]
+    return forms
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# INSURER REGISTRY
+# ─────────────────────────────────────────────────────────────────────────────
+def load_insurers():
+    path = Path(CONFIG["INSURERS_FILE"])
+    if not path.exists():
+        raise FileNotFoundError("insurers.json not found")
+    with open(path) as f:
+        return json.load(f)
+
+def save_insurers(insurers):
+    with open(CONFIG["INSURERS_FILE"], "w") as f:
+        json.dump(insurers, f, indent=2)
+
+def get_enabled_insurers():
+    return [i for i in load_insurers() if i.get("enabled") and Path(i["pdf"]).exists()]
+
+def get_pdf_fields(pdf_path):
+    reader = PdfReader(pdf_path)
+    fields = reader.get_fields() or {}
+    return [k for k, v in fields.items() if str(v.get("/FT", "")) not in ("/Sig", "")]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# APPLICANT NAME EXTRACTION
+# ─────────────────────────────────────────────────────────────────────────────
+def extract_applicant_name(data):
+    priority = ["businessName", "Business Name incl Dba", "business Name", "Business Name",
+                "Company Name", "full Name", "name", "Applicant Name", "Name",
+                "first_name", "firstName", "company", "Company"]
+    for c in priority:
+        v = data.get(c, "").strip()
+        if v:
+            return v
+    for k, v in data.items():
+        if ("business" in k.lower() or "name" in k.lower() or "company" in k.lower()):
+            val = str(v).strip()
+            if val and val.lower() not in ("none", "n/a", ""):
+                return val
+    return "Unknown Applicant"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SOURCE-AWARE FORM DATA GETTER
+# ─────────────────────────────────────────────────────────────────────────────
+def parse_jotform_webhook(raw):
+    """Flatten JotForm webhook/API data."""
+    parsed = {}
+    for key, value in raw.items():
+        if isinstance(value, list):
+            value = ", ".join(str(v) for v in value if v)
+        clean = re.sub(r"^q\d+_", "", key.strip())
+        clean = re.sub(r"([a-z])([A-Z])", r"\1 \2", clean).replace("_", " ").strip()
+        parsed[clean] = str(value).strip()
+    return parsed
+
+def jotform_api_to_flat(submission):
+    flat = {}
+    for qid, answer in submission.get("answers", {}).items():
+        label = answer.get("text", f"q{qid}") or f"q{qid}"
+        value = answer.get("answer", "")
+        if isinstance(value, dict):   value = " ".join(str(v) for v in value.values() if v)
+        elif isinstance(value, list): value = ", ".join(str(v) for v in value if v)
+        flat[label] = str(value).strip()
+    return flat
+
+def get_form_data(sub):
+    """Return a flat {label: value} dict from a submission, regardless of source."""
+    raw  = json.loads(sub["raw_data"])
+    src  = sub.get("source", "jotform")
+    if src == "jotform":
+        return parse_jotform_webhook(raw)
+    # For agencyzoom, google_forms, file_upload — data is already flat
+    return {k: str(v).strip() for k, v in raw.items() if v}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ── SOURCE 1: JOTFORM ────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+def fetch_jotform_submissions(form_id, limit=100):
+    api_key = CONFIG["JOTFORM_API_KEY"]
+    if not api_key:
+        raise ValueError("JOTFORM_API_KEY not set")
+    url    = f"https://api.jotform.com/form/{form_id}/submissions"
+    params = {"apiKey": api_key, "limit": limit, "orderby": "created_at", "direction": "DESC"}
+    resp   = http_requests.get(url, params=params, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if data.get("responseCode") != 200:
+        raise ValueError(f"JotForm error: {data.get('message','unknown')}")
+    return data.get("content", [])
+
+def pull_jotform():
+    """Pull new submissions from all enabled JotForms. Returns (new_count, details)."""
+    forms = get_enabled_forms(ftype="jotform")
+    if not forms:
+        return 0, []
+    known  = get_known_external_ids()
+    total  = 0
+    detail = []
+    for fm in forms:
+        fid = fm.get("form_id", "")
+        if not fid:
+            continue
+        try:
+            raw_subs = fetch_jotform_submissions(fid)
+            new_here = 0
+            for sub in raw_subs:
+                jf_id = str(sub.get("id", ""))
+                if jf_id in known:
+                    continue
+                flat      = jotform_api_to_flat(sub)
+                applicant = extract_applicant_name(flat)
+                save_submission(applicant, flat, external_id=jf_id,
+                                form_id=fm["id"], source="jotform")
+                known.add(jf_id)
+                new_here += 1
+                total    += 1
+            detail.append({"form": fm["name"], "fetched": len(raw_subs), "new": new_here})
+            logger.info(f"[JotForm] {fm['name']}: {new_here} new")
+        except Exception as e:
+            detail.append({"form": fm.get("name", fid), "error": str(e)})
+            logger.error(f"[JotForm] {fm.get('name',fid)}: {e}")
+    log_pull("jotform", total)
+    return total, detail
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ── SOURCE 2: GOOGLE FORMS (via linked Google Sheet) ─────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+GSHEETS_SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets.readonly",
+    "https://www.googleapis.com/auth/drive.readonly",
+]
+
+def get_gspread_client():
+    creds_path = CONFIG["GOOGLE_CREDENTIALS_FILE"]
+    if not GSPREAD_OK:
+        raise ImportError("gspread not installed — run: pip install gspread google-auth")
+    if not Path(creds_path).exists():
+        raise FileNotFoundError(f"Google credentials file not found: {creds_path}")
+    creds = GCredentials.from_service_account_file(creds_path, scopes=GSHEETS_SCOPES)
+    return gspread.authorize(creds)
+
+def pull_google_forms():
+    """Pull new rows from all enabled Google Forms (linked Sheets). Returns (new_count, details)."""
+    forms = get_enabled_forms(ftype="google_forms")
+    if not forms:
+        return 0, []
+    try:
+        gc = get_gspread_client()
+    except Exception as e:
+        log_pull("google_forms", 0, str(e))
+        logger.error(f"[Google Forms] auth error: {e}")
+        return 0, [{"error": str(e)}]
+
+    # We track last-imported row per sheet in a small JSON file
+    state_path = Path("google_forms_state.json")
+    state      = json.loads(state_path.read_text()) if state_path.exists() else {}
+
+    known  = get_known_external_ids()
+    total  = 0
+    detail = []
+
+    for fm in forms:
+        sheet_id = fm.get("sheet_id", "")
+        if not sheet_id:
+            detail.append({"form": fm["name"], "error": "No sheet_id configured"})
+            continue
+        try:
+            sh         = gc.open_by_key(sheet_id)
+            worksheet  = sh.get_worksheet(0)
+            all_rows   = worksheet.get_all_records()   # list of dicts (header row = keys)
+            last_row   = state.get(sheet_id, 0)
+            new_rows   = all_rows[last_row:]
+            new_here   = 0
+            for i, row in enumerate(new_rows):
+                ext_id = f"gf_{sheet_id}_{last_row+i+1}"
+                if ext_id in known:
+                    continue
+                flat      = {k: str(v).strip() for k, v in row.items() if v}
+                applicant = extract_applicant_name(flat)
+                save_submission(applicant, flat, external_id=ext_id,
+                                form_id=fm["id"], source="google_forms")
+                known.add(ext_id)
+                new_here += 1
+                total    += 1
+            state[sheet_id] = last_row + len(new_rows)
+            detail.append({"form": fm["name"], "fetched": len(new_rows), "new": new_here})
+            logger.info(f"[Google Forms] {fm['name']}: {new_here} new")
+        except Exception as e:
+            detail.append({"form": fm["name"], "error": str(e)})
+            logger.error(f"[Google Forms] {fm['name']}: {e}")
+
+    state_path.write_text(json.dumps(state, indent=2))
+    log_pull("google_forms", total)
+    return total, detail
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ── SOURCE 3: AGENCY ZOOM ────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+AZ_FIELD_MAP = {
+    # AZ contact field → our label
+    "firstName":      "First Name",
+    "first_name":     "First Name",
+    "lastName":       "Last Name",
+    "last_name":      "Last Name",
+    "companyName":    "Business Name",
+    "company_name":   "Business Name",
+    "company":        "Business Name",
+    "businessName":   "Business Name",
+    "email":          "Email",
+    "phone":          "Phone",
+    "phoneNumber":    "Phone",
+    "phone_number":   "Phone",
+    "address":        "Mailing Address",
+    "street":         "Street Address",
+    "city":           "City",
+    "state":          "State",
+    "zip":            "Zip Code",
+    "zipCode":        "Zip Code",
+    "zip_code":       "Zip Code",
+    "fein":           "FEIN",
+    "ein":            "FEIN",
+    "taxId":          "FEIN",
+    "website":        "Website",
+    "notes":          "Notes",
+    "status":         "Lead Status",
+    "leadSource":     "Lead Source",
+    "lead_source":    "Lead Source",
+    "createdAt":      "Application Date",
+    "created_at":     "Application Date",
+}
+
+def parse_agencyzoom_contact(contact):
+    """Flatten an AZ contact/lead dict to our label format."""
+    flat = {}
+    for az_key, label in AZ_FIELD_MAP.items():
+        val = contact.get(az_key)
+        if val and str(val).strip():
+            flat[label] = str(val).strip()
+
+    # Build full name / business name fallback
+    if "Business Name" not in flat:
+        first = flat.get("First Name", "")
+        last  = flat.get("Last Name", "")
+        if first or last:
+            flat["Business Name"] = f"{first} {last}".strip()
+
+    # Pass through any extra fields not in the map
+    for k, v in contact.items():
+        if k not in AZ_FIELD_MAP and v and str(v).strip():
+            label = re.sub(r"([a-z])([A-Z])", r"\1 \2", k).replace("_", " ").title()
+            if label not in flat:
+                flat[label] = str(v).strip()
+
+    return flat
+
+def fetch_agencyzoom_data():
+    """Pull contacts/leads from Agency Zoom API. Returns list of flat dicts."""
+    api_key    = CONFIG["AZ_API_KEY"]
+    api_secret = CONFIG["AZ_API_SECRET"]
+    base       = CONFIG["AZ_API_BASE"].rstrip("/")
+    if not api_key:
+        raise ValueError("AZ_API_KEY not set in .env")
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "X-API-Key":     api_key,
+        "Content-Type":  "application/json",
+        "Accept":        "application/json",
+    }
+    if api_secret:
+        headers["X-API-Secret"] = api_secret
+
+    # Try common endpoint patterns
+    endpoints = [
+        f"{base}/v1/contacts",
+        f"{base}/v2/contacts",
+        f"{base}/contacts",
+        f"{base}/v1/leads",
+        f"{base}/v2/leads",
+        f"{base}/leads",
+    ]
+
+    results = []
+    last_err = None
+    for url in endpoints:
+        try:
+            resp = http_requests.get(url, headers=headers,
+                                     params={"limit": 100, "page": 1},
+                                     timeout=15)
+            if resp.status_code == 404:
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            # Handle various response shapes
+            if isinstance(data, list):
+                results = data
+            elif isinstance(data, dict):
+                for key in ("data", "content", "contacts", "leads", "results", "items"):
+                    if key in data and isinstance(data[key], list):
+                        results = data[key]
+                        break
+            if results:
+                logger.info(f"[AgencyZoom] Connected via {url} — {len(results)} records")
+                return results
+        except Exception as e:
+            last_err = e
+            continue
+
+    raise ConnectionError(f"Could not connect to Agency Zoom API. Last error: {last_err}\n"
+                          f"Please verify AZ_API_BASE and AZ_API_KEY in your .env file.")
+
+def pull_agencyzoom():
+    """Pull new contacts from Agency Zoom. Returns (new_count, details)."""
+    if not get_enabled_forms(ftype="agencyzoom") and not CONFIG["AZ_API_KEY"]:
+        return 0, []
+    if not CONFIG["AZ_API_KEY"]:
+        return 0, [{"error": "AZ_API_KEY not set"}]
+    try:
+        contacts = fetch_agencyzoom_data()
+        known    = get_known_external_ids()
+        total    = 0
+        for c in contacts:
+            ext_id = f"az_{c.get('id', c.get('contactId', c.get('leadId', '')))}"
+            if not ext_id or ext_id in known:
+                continue
+            flat      = parse_agencyzoom_contact(c)
+            applicant = extract_applicant_name(flat)
+            save_submission(applicant, flat, external_id=ext_id,
+                            form_id="agencyzoom", source="agencyzoom")
+            known.add(ext_id)
+            total += 1
+        log_pull("agencyzoom", total)
+        logger.info(f"[AgencyZoom] {total} new contacts imported")
+        return total, [{"source": "agencyzoom", "fetched": len(contacts), "new": total}]
+    except Exception as e:
+        log_pull("agencyzoom", 0, str(e))
+        logger.error(f"[AgencyZoom] {e}")
+        return 0, [{"error": str(e)}]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ── SOURCE 4: FILE UPLOAD (PDF, Excel, Word, CSV, Image) ─────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+def extract_text_from_pdf(file_bytes):
+    """Extract fillable field values OR all text from an uploaded PDF."""
+    reader = PdfReader(io.BytesIO(file_bytes))
+    fields = reader.get_fields()
+    if fields:
+        flat = {}
+        for k, v in fields.items():
+            val = v.get("/V", "")
+            if isinstance(val, list): val = ", ".join(str(x) for x in val if x)
+            if val and str(val).strip() not in ("", "/Off", "/No"):
+                flat[k] = str(val).strip()
+        if flat:
+            return flat
+    # Fallback: extract raw text and let AI parse it
+    text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    return {"_raw_text": text[:8000]}
+
+def extract_text_from_excel(file_bytes, filename="file.xlsx"):
+    """Extract rows from Excel or CSV."""
+    if not OPENPYXL_OK:
+        raise ImportError("openpyxl not installed — run: pip install openpyxl")
+    wb   = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+    ws   = wb.active
+    rows = list(ws.iter_rows(values_only=True))
+    if not rows:
+        return {}
+    headers = [str(h).strip() if h else f"col_{i}" for i, h in enumerate(rows[0])]
+    # Take first data row (or merge all if multiple rows)
+    data_rows = [r for r in rows[1:] if any(c for c in r)]
+    if len(data_rows) == 1:
+        return {headers[i]: str(v).strip() for i, v in enumerate(data_rows[0]) if v}
+    # Multiple rows → stringify for AI
+    text_lines = [", ".join(str(v) for v in r if v) for r in data_rows]
+    return {"_raw_text": "\n".join([", ".join(headers)] + text_lines)[:8000]}
+
+def extract_text_from_csv(file_bytes):
+    """Extract rows from CSV."""
+    text   = file_bytes.decode("utf-8", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    rows   = list(reader)
+    if not rows:
+        return {}
+    if len(rows) == 1:
+        return {k.strip(): str(v).strip() for k, v in rows[0].items() if v}
+    text_out = text[:8000]
+    return {"_raw_text": text_out}
+
+def extract_text_from_word(file_bytes):
+    """Extract text from a .docx Word document."""
+    if not DOCX_OK:
+        raise ImportError("python-docx not installed — run: pip install python-docx")
+    doc  = DocxDocument(io.BytesIO(file_bytes))
+    text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+    # Also extract tables
+    for table in doc.tables:
+        for row in table.rows:
+            text += "\n" + " | ".join(c.text.strip() for c in row.cells if c.text.strip())
+    return {"_raw_text": text[:8000]}
+
+def extract_structured_data_with_ai(raw_dict, filename="uploaded file"):
+    """Use GPT-4o to convert raw text or semi-structured data into a clean flat dict."""
+    client = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
+
+    # If already structured (no _raw_text key), just return as-is
+    if "_raw_text" not in raw_dict:
+        return raw_dict
+
+    raw_text = raw_dict["_raw_text"]
+
+    response = client.chat.completions.create(
+        model=CONFIG["OPENAI_MODEL"],
+        temperature=0,
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system",
+             "content": "You are an expert at reading insurance application forms. Extract all applicant data into a flat JSON object. Keys should be human-readable field names."},
+            {"role": "user",
+             "content": f"""Extract all insurance applicant data from this {filename}.
+Return a flat JSON object with field names as keys (e.g. "Business Name", "FEIN", "Mailing Address", etc.).
+
+Document content:
+{raw_text}
+
+Return JSON: {{"Field Name": "value", ...}}"""}
+        ]
+    )
+    try:
+        return json.loads(response.choices[0].message.content)
+    except Exception:
+        return raw_dict
+
+def extract_from_image_with_ai(file_bytes, content_type="image/jpeg"):
+    """Use GPT-4o Vision to extract form data from an image/scanned PDF."""
+    client    = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
+    b64_image = base64.b64encode(file_bytes).decode("utf-8")
+    response  = client.chat.completions.create(
+        model=CONFIG["OPENAI_MODEL"],
+        temperature=0,
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system",
+             "content": "You are an expert at reading insurance application forms. Extract all form data from this image."},
+            {"role": "user",
+             "content": [
+                 {"type": "text",
+                  "text": "Extract all insurance applicant data from this form image. Return a flat JSON object with field names as keys.\n\nReturn JSON: {\"Field Name\": \"value\", ...}"},
+                 {"type": "image_url",
+                  "image_url": {"url": f"data:{content_type};base64,{b64_image}", "detail": "high"}}
+             ]}
+        ]
+    )
+    try:
+        return json.loads(response.choices[0].message.content)
+    except Exception:
+        return {"_raw_text": "Could not parse image"}
+
+def extract_file_data(file_bytes, filename, content_type):
+    """Route file to the right extractor, then optionally run AI cleanup."""
+    fn_lower = filename.lower()
+    ct_lower = (content_type or "").lower()
+
+    if fn_lower.endswith(".pdf"):
+        raw = extract_text_from_pdf(file_bytes)
+        return extract_structured_data_with_ai(raw, filename)
+
+    elif fn_lower.endswith((".xlsx", ".xlsm", ".xls")):
+        raw = extract_text_from_excel(file_bytes, filename)
+        return extract_structured_data_with_ai(raw, filename)
+
+    elif fn_lower.endswith(".csv"):
+        raw = extract_text_from_csv(file_bytes)
+        return extract_structured_data_with_ai(raw, filename)
+
+    elif fn_lower.endswith(".docx") or fn_lower.endswith(".doc"):
+        raw = extract_text_from_word(file_bytes)
+        return extract_structured_data_with_ai(raw, filename)
+
+    elif fn_lower.endswith((".txt",)):
+        text = file_bytes.decode("utf-8", errors="replace")
+        raw  = {"_raw_text": text[:8000]}
+        return extract_structured_data_with_ai(raw, filename)
+
+    elif ("image" in ct_lower or fn_lower.endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".gif"))):
+        return extract_from_image_with_ai(file_bytes, content_type or "image/jpeg")
+
+    else:
+        raise ValueError(f"Unsupported file type: {filename}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AUTO-POLL SCHEDULER (background thread, all sources)
+# ─────────────────────────────────────────────────────────────────────────────
+_poll_lock   = threading.Lock()
+_poll_status = {}   # source → {"running": bool, "last_run": iso, "last_new": int}
+
+def pull_all_sources(manual=False):
+    """Pull from all enabled sources. Safe to call from multiple threads."""
+    if not _poll_lock.acquire(blocking=False):
+        logger.info("[AutoPoll] Already running, skipping")
+        return {"skipped": True}
+
+    results = {}
+    try:
+        # JotForm
+        if CONFIG["JOTFORM_API_KEY"]:
+            try:
+                new, detail = pull_jotform()
+                results["jotform"] = {"new": new, "detail": detail}
+                _poll_status["jotform"] = {"last_run": datetime.now().isoformat(), "last_new": new}
+            except Exception as e:
+                results["jotform"] = {"error": str(e)}
+
+        # Google Forms
+        if Path(CONFIG["GOOGLE_CREDENTIALS_FILE"]).exists() and GSPREAD_OK:
+            try:
+                new, detail = pull_google_forms()
+                results["google_forms"] = {"new": new, "detail": detail}
+                _poll_status["google_forms"] = {"last_run": datetime.now().isoformat(), "last_new": new}
+            except Exception as e:
+                results["google_forms"] = {"error": str(e)}
+
+        # Agency Zoom
+        if CONFIG["AZ_API_KEY"]:
+            try:
+                new, detail = pull_agencyzoom()
+                results["agencyzoom"] = {"new": new, "detail": detail}
+                _poll_status["agencyzoom"] = {"last_run": datetime.now().isoformat(), "last_new": new}
+            except Exception as e:
+                results["agencyzoom"] = {"error": str(e)}
+
+        total_new = sum(v.get("new", 0) for v in results.values() if isinstance(v, dict))
+        if total_new or manual:
+            logger.info(f"[AutoPoll] Completed — {total_new} new submission(s)")
+    finally:
+        _poll_lock.release()
+
+    return results
+
+def _scheduler_loop():
+    """Background thread — polls every POLL_INTERVAL seconds."""
+    interval = CONFIG["POLL_INTERVAL"]
+    logger.info(f"[Scheduler] Auto-poll every {interval}s")
+    # Brief initial delay to let the server start
+    time.sleep(10)
+    while True:
+        try:
+            pull_all_sources()
+        except Exception as e:
+            logger.error(f"[Scheduler] {e}")
+        time.sleep(interval)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# OPENAI FIELD MAPPING
+# ─────────────────────────────────────────────────────────────────────────────
+def map_fields_with_ai(form_data, pdf_fields, insurer_name, insurer_prompt=""):
+    client = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
+
+    system_content = (
+        "You are an expert insurance form assistant. "
+        "Map applicant data to PDF fields accurately. Return valid JSON only."
+    )
+    if insurer_prompt and insurer_prompt.strip():
+        system_content += (
+            f"\n\nInsurer-specific context for {insurer_name}:\n{insurer_prompt.strip()}"
+        )
+
+    response = client.chat.completions.create(
+        model=CONFIG["OPENAI_MODEL"],
+        temperature=0,
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system", "content": system_content},
+            {"role": "user",
+             "content": f"""Applicant data:
+{json.dumps(form_data, indent=2)}
+
+Fill **{insurer_name}** PDF. Fields:
+{chr(10).join(f'- {f}' for f in pdf_fields)}
+
+Rules: Yes/No fields → "Yes"/"No". Dates → MM/DD/YYYY. $ amounts include commas. Percentages include %. Employee rows: first → EE 1, etc. Omit empty fields. Where applicant data is missing but the insurer context above provides a default value, use that default.
+
+Return JSON: {{"PDF Field Name": "value"}}"""}
+        ],
+    )
+    mapping = json.loads(response.choices[0].message.content)
+    logger.info(f"  OpenAI mapped {len(mapping)} fields for {insurer_name}")
+    return mapping
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PDF FILLING
+# ─────────────────────────────────────────────────────────────────────────────
+def fill_pdf(mapping, template_path):
+    reader   = PdfReader(template_path)
+    existing = reader.get_fields() or {}
+    to_write = {k: v for k, v in mapping.items()
+                if k in existing and v and str(existing[k].get("/FT", "")) != "/Sig"}
+    writer = PdfWriter()
+    writer.append(reader)
+    for page in writer.pages:
+        try:
+            writer.update_page_form_field_values(page, to_write, auto_regenerate=False)
+        except Exception:
+            pass
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+def save_filled_pdf(sub_id, ins_id, pdf_bytes):
+    dest_dir = FILLED_DIR / str(sub_id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{ins_id}.pdf"
+    dest.write_bytes(pdf_bytes)
+    return str(dest)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EMAIL
+# ─────────────────────────────────────────────────────────────────────────────
+def send_email(filled_pdfs, applicant):
+    names   = ", ".join(n for n, _ in filled_pdfs)
+    subject = f"Garage App — {applicant} — {len(filled_pdfs)} Insurer(s) — {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+    body    = (f"Hello Tudeep,\n\nApplicant: {applicant}\n"
+               f"Submitted: {datetime.now().strftime('%B %d, %Y at %H:%M')}\n"
+               f"Insurers:  {names}\n\n{len(filled_pdfs)} filled PDF(s) attached.\n\n— Auto-Fill System")
+    msg = MIMEMultipart()
+    msg["From"]    = CONFIG["SMTP_USER"]
+    msg["To"]      = CONFIG["RECIPIENT_EMAIL"]
+    msg["Subject"] = subject
+    msg.attach(MIMEText(body, "plain"))
+    ts   = datetime.now().strftime("%Y%m%d_%H%M")
+    safe = re.sub(r"[^a-zA-Z0-9]+", "_", applicant)
+    for ins_name, pdf_bytes in filled_pdfs:
+        fname = f"{re.sub(r'[^a-zA-Z0-9]+','_',ins_name)}_{safe}_{ts}.pdf"
+        part  = MIMEBase("application", "octet-stream")
+        part.set_payload(pdf_bytes)
+        encoders.encode_base64(part)
+        part.add_header("Content-Disposition", f'attachment; filename="{fname}"')
+        msg.attach(part)
+    with smtplib.SMTP(CONFIG["SMTP_HOST"], CONFIG["SMTP_PORT"]) as s:
+        s.ehlo()
+        s.starttls()
+        s.login(CONFIG["SMTP_USER"], CONFIG["SMTP_PASSWORD"])
+        s.sendmail(CONFIG["SMTP_USER"], CONFIG["RECIPIENT_EMAIL"], msg.as_string())
+    logger.info(f"✉️  Email sent to {CONFIG['RECIPIENT_EMAIL']}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BACKGROUND FILL JOB
+# ─────────────────────────────────────────────────────────────────────────────
+def run_fill_job(sub_id, insurer_ids):
+    sub = get_submission(sub_id)
+    if not sub:
+        return
+
+    form_data = get_form_data(sub)
+    applicant = sub["applicant"] or extract_applicant_name(form_data)
+    selected  = [i for i in load_insurers() if i["id"] in insurer_ids]
+
+    jobs = [{"insurer": i["name"], "id": i["id"], "status": "pending", "file": None} for i in selected]
+    update_submission(sub_id, "processing", jobs)
+
+    filled_pdfs = []
+    for idx, ins in enumerate(selected):
+        jobs[idx]["status"] = "processing"
+        update_submission(sub_id, "processing", jobs)
+        try:
+            pdf_fields    = get_pdf_fields(ins["pdf"])
+            field_mapping = map_fields_with_ai(form_data, pdf_fields, ins["name"],
+                                               ins.get("prompt", ""))
+            pdf_bytes     = fill_pdf(field_mapping, ins["pdf"])
+            file_path     = save_filled_pdf(sub_id, ins["id"], pdf_bytes)
+            filled_pdfs.append((ins["name"], pdf_bytes))
+            jobs[idx]["status"] = "done"
+            jobs[idx]["file"]   = file_path
+            logger.info(f"✅ Filled {ins['name']} → {file_path}")
+        except Exception as e:
+            jobs[idx]["status"] = "error"
+            jobs[idx]["error"]  = str(e)
+            logger.error(f"❌ {ins['name']}: {e}\n{traceback.format_exc()}")
+        update_submission(sub_id, "processing", jobs)
+
+    if filled_pdfs:
+        try:
+            send_email(filled_pdfs, applicant)
+            overall = "done"
+        except Exception as e:
+            logger.error(f"Email error: {e}")
+            overall = "email_failed"
+    else:
+        overall = "error"
+
+    update_submission(sub_id, overall, jobs)
+    logger.info(f"Job finished — submission #{sub_id} → {overall}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+# ROUTES
+# ─────────────────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Submissions ───────────────────────────────────────────────────────────────
+
+@app.route("/api/submissions", methods=["GET"])
+def api_submissions():
+    source = request.args.get("source")
+    rows   = list_submissions(source=source)
+    return jsonify([{
+        "id": r["id"], "applicant": r["applicant"],
+        "form_id": r.get("form_id"), "source": r.get("source", "jotform"),
+        "received_at": r["received_at"], "status": r["status"],
+        "updated_at": r["updated_at"], "jobs": json.loads(r["jobs"]),
+    } for r in rows])
+
+
+@app.route("/api/submissions/<int:sub_id>", methods=["GET"])
+def api_submission_detail(sub_id):
+    sub = get_submission(sub_id)
+    if not sub:
+        return jsonify({"error": "not found"}), 404
+    form_data = get_form_data(sub)
+    return jsonify({
+        "id": sub["id"], "applicant": sub["applicant"],
+        "form_id": sub.get("form_id"), "source": sub.get("source", "jotform"),
+        "received_at": sub["received_at"], "status": sub["status"],
+        "updated_at": sub["updated_at"], "jobs": json.loads(sub["jobs"]),
+        "form_data": form_data,
+    })
+
+
+@app.route("/api/fill", methods=["POST"])
+def api_fill():
+    body        = request.get_json(force=True) or {}
+    sub_id      = body.get("submission_id")
+    insurer_ids = body.get("insurer_ids", [])
+    if not sub_id or not insurer_ids:
+        return jsonify({"error": "submission_id and insurer_ids required"}), 400
+    if not get_submission(sub_id):
+        return jsonify({"error": "submission not found"}), 404
+    valid = {i["id"] for i in load_insurers() if i.get("enabled") and Path(i["pdf"]).exists()}
+    bad   = [i for i in insurer_ids if i not in valid]
+    if bad:
+        return jsonify({"error": f"Unknown/disabled insurers: {bad}"}), 400
+    threading.Thread(target=run_fill_job, args=(sub_id, insurer_ids), daemon=True).start()
+    return jsonify({"status": "started", "submission_id": sub_id, "insurers": insurer_ids}), 202
+
+
+@app.route("/api/download/<int:sub_id>/<ins_id>", methods=["GET"])
+def api_download(sub_id, ins_id):
+    path = FILLED_DIR / str(sub_id) / f"{ins_id}.pdf"
+    if not path.exists():
+        return jsonify({"error": "File not found — fill the PDF first"}), 404
+    sub       = get_submission(sub_id)
+    applicant = re.sub(r"[^a-zA-Z0-9]+", "_", sub["applicant"] if sub else "client")
+    ins       = next((i for i in load_insurers() if i["id"] == ins_id), None)
+    ins_name  = re.sub(r"[^a-zA-Z0-9]+", "_", ins["name"] if ins else ins_id)
+    return send_file(str(path), mimetype="application/pdf",
+                     as_attachment=True, download_name=f"{ins_name}_{applicant}.pdf")
+
+
+@app.route("/test", methods=["POST"])
+def test_submission():
+    sample    = request.get_json(force=True, silent=True) or {
+        "businessName": "Test Auto Dealership LLC",
+        "mailingAddress": "456 Commerce Blvd, Dallas TX 75201",
+        "yearsInBusiness": "10", "fein": "12-3456789",
+    }
+    parsed    = parse_jotform_webhook(sample)
+    applicant = extract_applicant_name(parsed)
+    sub_id    = save_submission(applicant, sample, source="jotform")
+    return jsonify({"status": "created", "id": sub_id, "applicant": applicant}), 201
+
+
+# ── Manual pull endpoint ───────────────────────────────────────────────────────
+
+@app.route("/api/pull", methods=["POST"])
+def api_pull():
+    """Manually trigger a pull from all sources (or a specific source)."""
+    source = (request.get_json(force=True) or {}).get("source")
+    if source == "jotform":
+        new, detail = pull_jotform()
+        return jsonify({"total_new": new, "jotform": detail})
+    elif source == "google_forms":
+        new, detail = pull_google_forms()
+        return jsonify({"total_new": new, "google_forms": detail})
+    elif source == "agencyzoom":
+        new, detail = pull_agencyzoom()
+        return jsonify({"total_new": new, "agencyzoom": detail})
+    else:
+        results   = pull_all_sources(manual=True)
+        total_new = sum(v.get("new", 0) for v in results.values() if isinstance(v, dict))
+        return jsonify({"total_new": total_new, "sources": results})
+
+
+# ── File upload → submission ──────────────────────────────────────────────────
+
+@app.route("/api/upload-submission", methods=["POST"])
+def api_upload_submission():
+    """Upload a filled application doc (PDF/Excel/Word/image) → create submission."""
+    if "file" not in request.files:
+        return jsonify({"error": "No file uploaded"}), 400
+    f            = request.files["file"]
+    filename     = f.filename or "upload"
+    content_type = f.content_type or ""
+    file_bytes   = f.read()
+
+    try:
+        flat = extract_file_data(file_bytes, filename, content_type)
+    except Exception as e:
+        return jsonify({"error": f"Could not extract data: {e}"}), 400
+
+    if not flat or (len(flat) == 1 and "_raw_text" in flat):
+        return jsonify({"error": "Could not extract structured data from this file"}), 400
+
+    # Save the original file for reference
+    INTAKE_FOLDER.mkdir(exist_ok=True)
+    ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
+    safe_fn  = re.sub(r"[^a-zA-Z0-9._-]+", "_", filename)
+    dest     = INTAKE_FOLDER / f"{ts}_{safe_fn}"
+    dest.write_bytes(file_bytes)
+
+    applicant = extract_applicant_name(flat)
+    ext_id    = f"upload_{ts}_{safe_fn}"
+    sub_id    = save_submission(applicant, flat, external_id=ext_id,
+                                form_id="file_upload", source="file_upload")
+    logger.info(f"📁 File upload submission #{sub_id} — {applicant} ({filename})")
+    return jsonify({"status": "created", "id": sub_id, "applicant": applicant,
+                    "fields_extracted": len(flat)}), 201
+
+
+# ── Insurer routes (unchanged) ────────────────────────────────────────────────
+
+@app.route("/api/insurers", methods=["GET"])
+def api_insurers():
+    return jsonify([{
+        "id":         i["id"],
+        "name":       i["name"],
+        "enabled":    i.get("enabled", False),
+        "pdf_ok":     Path(i["pdf"]).exists(),
+        "has_prompt": bool(i.get("prompt", "").strip()),
+        "prompt":     i.get("prompt", ""),
+    } for i in load_insurers()])
+
+
+@app.route("/api/insurers/upload", methods=["POST"])
+def api_upload_insurer_pdf():
+    if "file" not in request.files:
+        return jsonify({"error": "No file"}), 400
+    f      = request.files["file"]
+    name   = request.form.get("name", "").strip()
+    prompt = request.form.get("prompt", "").strip()   # optional insurer-specific AI context
+    ins_id = request.form.get("id", "").strip() or re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    if not name:
+        return jsonify({"error": "Name required"}), 400
+    if not f.filename.lower().endswith(".pdf"):
+        return jsonify({"error": "PDF only"}), 400
+    UPLOAD_FOLDER.mkdir(exist_ok=True)
+    filename = f"{ins_id}_template.pdf"
+    dest     = UPLOAD_FOLDER / filename
+    f.save(str(dest))
+    try:
+        field_count = len(get_pdf_fields(str(dest)))
+    except Exception as e:
+        return jsonify({"error": f"Invalid PDF: {e}"}), 400
+    insurers = load_insurers()
+    existing = next((i for i in insurers if i["id"] == ins_id), None)
+    if existing:
+        existing.update({"name": name, "pdf": f"pdfs/{filename}", "enabled": True})
+        if prompt:
+            existing["prompt"] = prompt
+    else:
+        insurers.append({"id": ins_id, "name": name, "pdf": f"pdfs/{filename}",
+                          "enabled": True, "prompt": prompt,
+                          "notes": "Added via dashboard"})
+    save_insurers(insurers)
+    logger.info(f"✅ Insurer added: {name} — {field_count} fields, prompt={'yes' if prompt else 'none'}")
+    return jsonify({"status": "added", "id": ins_id, "name": name, "field_count": field_count}), 201
+
+
+@app.route("/api/insurers/<ins_id>/prompt", methods=["POST"])
+def api_update_insurer_prompt(ins_id):
+    """Save or update the AI prompt for an insurer PDF."""
+    body    = request.get_json(force=True) or {}
+    prompt  = body.get("prompt", "").strip()
+    insurers = load_insurers()
+    for ins in insurers:
+        if ins["id"] == ins_id:
+            ins["prompt"] = prompt
+            save_insurers(insurers)
+            logger.info(f"📝 Prompt updated for {ins['name']}")
+            return jsonify({"status": "updated", "id": ins_id,
+                            "has_prompt": bool(prompt)})
+    return jsonify({"error": "not found"}), 404
+
+
+@app.route("/api/insurers/<ins_id>", methods=["GET"])
+def api_get_insurer(ins_id):
+    """Get full insurer details including prompt."""
+    ins = next((i for i in load_insurers() if i["id"] == ins_id), None)
+    if not ins:
+        return jsonify({"error": "not found"}), 404
+    return jsonify({**ins, "pdf_ok": Path(ins["pdf"]).exists()})
+
+
+@app.route("/api/insurers/<ins_id>/toggle", methods=["POST"])
+def api_toggle_insurer(ins_id):
+    insurers = load_insurers()
+    for ins in insurers:
+        if ins["id"] == ins_id:
+            ins["enabled"] = not ins.get("enabled", False)
+            save_insurers(insurers)
+            return jsonify({"id": ins_id, "enabled": ins["enabled"]})
+    return jsonify({"error": "not found"}), 404
+
+
+@app.route("/api/insurers/<ins_id>", methods=["DELETE"])
+def api_delete_insurer(ins_id):
+    insurers = load_insurers()
+    new = [i for i in insurers if i["id"] != ins_id]
+    if len(new) == len(insurers):
+        return jsonify({"error": "not found"}), 404
+    save_insurers(new)
+    return jsonify({"status": "deleted"})
+
+
+# ── Forms / Sources CRUD ──────────────────────────────────────────────────────
+
+@app.route("/api/forms", methods=["GET"])
+def api_forms():
+    return jsonify(load_forms())
+
+
+@app.route("/api/forms", methods=["POST"])
+def api_add_form():
+    body    = request.get_json(force=True) or {}
+    name    = body.get("name", "").strip()
+    ftype   = body.get("type", "jotform").strip()   # jotform | google_forms | agencyzoom
+    form_id = body.get("form_id", "").strip()
+    sheet_id = body.get("sheet_id", "").strip()
+    desc    = body.get("description", "").strip()
+
+    if not name:
+        return jsonify({"error": "name is required"}), 400
+    if ftype == "jotform" and not form_id:
+        return jsonify({"error": "form_id is required for JotForm"}), 400
+    if ftype == "google_forms" and not sheet_id:
+        return jsonify({"error": "sheet_id is required for Google Forms"}), 400
+
+    fid   = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    forms = load_forms()
+
+    if ftype == "jotform" and any(f.get("form_id") == form_id for f in forms):
+        return jsonify({"error": "This JotForm ID is already registered"}), 409
+
+    entry = {"id": fid, "name": name, "type": ftype, "description": desc, "enabled": True}
+    if ftype == "jotform":     entry["form_id"]  = form_id
+    if ftype == "google_forms": entry["sheet_id"] = sheet_id
+
+    forms.append(entry)
+    save_forms(forms)
+    logger.info(f"✅ Source added: {name} ({ftype})")
+    return jsonify({"status": "added", **entry}), 201
+
+
+@app.route("/api/forms/<fid>/toggle", methods=["POST"])
+def api_toggle_form(fid):
+    forms = load_forms()
+    for fm in forms:
+        if fm["id"] == fid:
+            fm["enabled"] = not fm.get("enabled", True)
+            save_forms(forms)
+            return jsonify({"id": fid, "enabled": fm["enabled"]})
+    return jsonify({"error": "not found"}), 404
+
+
+@app.route("/api/forms/<fid>", methods=["DELETE"])
+def api_delete_form(fid):
+    forms = load_forms()
+    new   = [f for f in forms if f["id"] != fid]
+    if len(new) == len(forms):
+        return jsonify({"error": "not found"}), 404
+    save_forms(new)
+    return jsonify({"status": "deleted"})
+
+
+# ── Status ────────────────────────────────────────────────────────────────────
+
+@app.route("/api/status", methods=["GET"])
+def api_status():
+    openai_ok = bool(CONFIG["OPENAI_API_KEY"] and CONFIG["OPENAI_API_KEY"] != "YOUR_OPENAI_API_KEY")
+    smtp_ok   = bool(CONFIG["SMTP_PASSWORD"]  and CONFIG["SMTP_PASSWORD"]  != "YOUR_APP_PASSWORD")
+    jf_ok     = bool(CONFIG["JOTFORM_API_KEY"])
+    az_ok     = bool(CONFIG["AZ_API_KEY"])
+    gf_ok     = bool(Path(CONFIG["GOOGLE_CREDENTIALS_FILE"]).exists() and GSPREAD_OK)
+    enabled   = get_enabled_insurers()
+    pull_log  = get_pull_log()
+    return jsonify({
+        "openai_ai":       openai_ok,
+        "openai_model":    CONFIG["OPENAI_MODEL"],
+        "email_smtp":      smtp_ok,
+        "jotform_api":     jf_ok,
+        "agencyzoom_api":  az_ok,
+        "google_forms":    gf_ok,
+        "active_insurers": len(enabled),
+        "recipient":       CONFIG["RECIPIENT_EMAIL"],
+        "poll_interval":   CONFIG["POLL_INTERVAL"],
+        "pull_log":        pull_log,
+        "poll_status":     _poll_status,
+        "ready": openai_ok and smtp_ok and len(enabled) > 0 and (jf_ok or az_ok or gf_ok),
+    })
+
+
+# ── Static / Dashboard ────────────────────────────────────────────────────────
+
+@app.route("/", methods=["GET"])
+def dashboard():
+    return send_from_directory("static", "index.html")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ENTRY POINT
+# ─────────────────────────────────────────────────────────────────────────────
+if __name__ == "__main__":
+    FILLED_DIR.mkdir(exist_ok=True)
+    UPLOAD_FOLDER.mkdir(exist_ok=True)
+    INTAKE_FOLDER.mkdir(exist_ok=True)
+    init_db()
+
+    enabled = get_enabled_insurers()
+    forms   = load_forms()
+
+    logger.info("=" * 60)
+    logger.info("🚀 Multi-Source Insurance Auto-Fill System")
+    logger.info(f"   Dashboard:      http://localhost:{CONFIG['PORT']}/")
+    logger.info(f"   Insurers:       {[i['name'] for i in enabled]}")
+    logger.info(f"   Sources:        {[f['name'] for f in forms]}")
+    logger.info(f"   Auto-poll:      every {CONFIG['POLL_INTERVAL']}s")
+    logger.info(f"   JotForm API:    {'✅' if CONFIG['JOTFORM_API_KEY'] else '❌ not set'}")
+    logger.info(f"   Agency Zoom:    {'✅' if CONFIG['AZ_API_KEY'] else '❌ not set'}")
+    logger.info(f"   Google Forms:   {'✅' if Path(CONFIG['GOOGLE_CREDENTIALS_FILE']).exists() else '❌ credentials not found'}")
+    logger.info(f"   Recipient:      {CONFIG['RECIPIENT_EMAIL']}")
+    logger.info("=" * 60)
+
+    # Start background auto-poll scheduler
+    t = threading.Thread(target=_scheduler_loop, daemon=True)
+    t.start()
+
+    app.run(host="0.0.0.0", port=CONFIG["PORT"], debug=False)

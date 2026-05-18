@@ -1,0 +1,37 @@
+# Environment & secrets
+.env
+google_credentials.json
+
+# Runtime data
+submissions.db
+autofill.log
+google_forms_state.json
+
+# Filled PDFs & uploaded files (generated at runtime)
+filled/
+intake/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.venv/
+venv/
+env/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
