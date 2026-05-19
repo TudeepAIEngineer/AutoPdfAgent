@@ -13,6 +13,11 @@ Features:
   • AI maps any source data → up to 10 insurer PDFs
   • Filled PDFs saved to disk + emailed to tudeep@modealerins.com
   • Per-insurer download links in the Done banner
+  • Structured fill results with confidence scores, conflicts, missing fields
+  • Full audit log of every autofill, override, and conflict resolution
+  • Strict mode: only use data explicitly present in submission
+  • Agent instructions: per-job override instructions for the AI
+  • Field override API: manually correct any filled field post-fill
 
 Run:
     pip install -r requirements.txt
@@ -127,22 +132,33 @@ def init_db():
     with get_db() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS submissions (
-                id          INTEGER PRIMARY KEY AUTOINCREMENT,
-                received_at TEXT NOT NULL,
-                applicant   TEXT,
-                form_id     TEXT,
-                source      TEXT DEFAULT 'jotform',
-                raw_data    TEXT NOT NULL,
-                status      TEXT NOT NULL DEFAULT 'new',
-                jobs        TEXT NOT NULL DEFAULT '[]',
-                updated_at  TEXT,
-                external_id TEXT UNIQUE
+                id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                received_at        TEXT NOT NULL,
+                applicant          TEXT,
+                form_id            TEXT,
+                source             TEXT DEFAULT 'jotform',
+                raw_data           TEXT NOT NULL,
+                status             TEXT NOT NULL DEFAULT 'new',
+                jobs               TEXT NOT NULL DEFAULT '[]',
+                updated_at         TEXT,
+                external_id        TEXT UNIQUE,
+                agent_instructions TEXT DEFAULT '',
+                strict_mode        INTEGER DEFAULT 0
             )""")
-        # Migrate older DBs
-        for col in ("external_id TEXT UNIQUE", "source TEXT DEFAULT 'jotform'",
-                    "form_id TEXT", "jotform_id TEXT UNIQUE"):
-            try: db.execute(f"ALTER TABLE submissions ADD COLUMN {col}")
-            except Exception: pass
+        # Migrate older DBs — add columns that may not exist yet
+        for col in (
+            "external_id TEXT UNIQUE",
+            "source TEXT DEFAULT 'jotform'",
+            "form_id TEXT",
+            "jotform_id TEXT UNIQUE",
+            "agent_instructions TEXT DEFAULT ''",
+            "strict_mode INTEGER DEFAULT 0",
+        ):
+            try:
+                db.execute(f"ALTER TABLE submissions ADD COLUMN {col}")
+            except Exception:
+                pass
+
         db.execute("""
             CREATE TABLE IF NOT EXISTS pull_log (
                 source      TEXT PRIMARY KEY,
@@ -150,9 +166,46 @@ def init_db():
                 last_count  INTEGER DEFAULT 0,
                 last_error  TEXT
             )""")
+
+        # fill_results: stores structured AI fill output per submission+insurer
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS fill_results (
+                id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+                sub_id              INTEGER NOT NULL,
+                ins_id              TEXT NOT NULL,
+                strict_mode         INTEGER DEFAULT 0,
+                agent_instructions  TEXT,
+                fields_json         TEXT NOT NULL,
+                conflicts_json      TEXT DEFAULT '[]',
+                missing_fields_json TEXT DEFAULT '[]',
+                created_at          TEXT NOT NULL,
+                UNIQUE(sub_id, ins_id) ON CONFLICT REPLACE
+            )""")
+
+        # audit_log: tracks every fill action, override, conflict, and missing flag
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                sub_id      INTEGER NOT NULL,
+                ins_id      TEXT,
+                field_name  TEXT,
+                action      TEXT NOT NULL,
+                old_value   TEXT,
+                new_value   TEXT,
+                source      TEXT,
+                confidence  REAL,
+                strict_mode INTEGER DEFAULT 0,
+                agent_note  TEXT,
+                created_at  TEXT NOT NULL
+            )""")
+
         db.commit()
     logger.info("Database ready")
 
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CORE DB HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
 def save_submission(applicant, raw_data, external_id=None, form_id=None, source="jotform"):
     with get_db() as db:
         cur = db.execute(
@@ -205,6 +258,62 @@ def get_pull_log():
     with get_db() as db:
         rows = db.execute("SELECT * FROM pull_log").fetchall()
         return {r["source"]: dict(r) for r in rows}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FILL RESULTS & AUDIT LOG HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+def save_fill_results(sub_id, ins_id, strict_mode, agent_instructions,
+                      fields_dict, conflicts, missing_fields):
+    with get_db() as db:
+        db.execute("""INSERT OR REPLACE INTO fill_results
+            (sub_id,ins_id,strict_mode,agent_instructions,fields_json,conflicts_json,missing_fields_json,created_at)
+            VALUES (?,?,?,?,?,?,?,?)""",
+            (sub_id, ins_id, int(strict_mode), agent_instructions,
+             json.dumps(fields_dict), json.dumps(conflicts), json.dumps(missing_fields),
+             datetime.now().isoformat()))
+        db.commit()
+
+
+def get_fill_results(sub_id, ins_id):
+    with get_db() as db:
+        row = db.execute(
+            "SELECT * FROM fill_results WHERE sub_id=? AND ins_id=?",
+            (sub_id, ins_id)
+        ).fetchone()
+        if not row:
+            return None
+        r = dict(row)
+        r["fields"]         = json.loads(r["fields_json"])
+        r["conflicts"]      = json.loads(r["conflicts_json"])
+        r["missing_fields"] = json.loads(r["missing_fields_json"])
+        return r
+
+
+def add_audit_entry(sub_id, ins_id, field_name, action, old_value, new_value,
+                    source, confidence, strict_mode=False, agent_note=""):
+    with get_db() as db:
+        db.execute("""INSERT INTO audit_log
+            (sub_id,ins_id,field_name,action,old_value,new_value,source,confidence,strict_mode,agent_note,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (sub_id, ins_id, field_name, action, old_value, new_value, source,
+             confidence, int(strict_mode), agent_note, datetime.now().isoformat()))
+        db.commit()
+
+
+def get_audit_log(sub_id=None, limit=200):
+    with get_db() as db:
+        if sub_id:
+            rows = db.execute(
+                "SELECT * FROM audit_log WHERE sub_id=? ORDER BY created_at DESC LIMIT ?",
+                (sub_id, limit)
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?",
+                (limit,)
+            ).fetchall()
+        return [dict(r) for r in rows]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -788,41 +897,125 @@ def _scheduler_loop():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# OPENAI FIELD MAPPING
+# OPENAI FIELD MAPPING (upgraded with strict mode, agent instructions, confidence)
 # ─────────────────────────────────────────────────────────────────────────────
-def map_fields_with_ai(form_data, pdf_fields, insurer_name, insurer_prompt=""):
+def map_fields_with_ai(form_data, pdf_fields, insurer_name,
+                        insurer_prompt="", agent_instructions="", strict_mode=False):
     client = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
 
-    system_content = (
-        "You are an expert insurance form assistant. "
-        "Map applicant data to PDF fields accurately. Return valid JSON only."
-    )
+    # Build system prompt
+    system_parts = [
+        "You are an expert insurance form assistant with deep knowledge of insurance applications.",
+        "Map applicant data to PDF form fields with high accuracy.",
+        "Return valid JSON only — no markdown, no explanation outside the JSON.",
+    ]
     if insurer_prompt and insurer_prompt.strip():
-        system_content += (
-            f"\n\nInsurer-specific context for {insurer_name}:\n{insurer_prompt.strip()}"
-        )
+        system_parts.append(f"\nINSURER-SPECIFIC CONTEXT for {insurer_name}:\n{insurer_prompt.strip()}")
+    if agent_instructions and agent_instructions.strip():
+        system_parts.append(f"\nAGENT INSTRUCTIONS (override these take priority over defaults):\n{agent_instructions.strip()}")
+    if strict_mode:
+        system_parts.append("""
+STRICT DATA-ONLY MODE IS ACTIVE — CRITICAL RULES:
+1. You MUST only use data explicitly provided in the applicant data below.
+2. You MUST NOT infer, estimate, assume, or use general/common knowledge.
+3. You MUST NOT use industry defaults, formatting assumptions, or contextual completion.
+4. If a field value cannot be found directly in the provided data, set value to "MISSING_INFORMATION" and is_missing to true.
+5. Confidence must be 0.0 for any missing field.
+6. Every non-missing field must cite its exact source key from the applicant data.
+""")
+    else:
+        system_parts.append("""
+INTELLIGENCE MODE IS ACTIVE:
+- You may use intelligent inference where confidence is high.
+- You may apply formatting normalization (dates, phone numbers, currency).
+- You may use contextual completion when the intent is clear.
+- You may reference insurer-specific defaults from the context provided.
+- Always assign an honest confidence score reflecting your certainty.
+""")
+
+    # Confidence scoring guidelines (included in prompt)
+    confidence_guide = """
+CONFIDENCE SCORING RULES:
+- 0.95-1.0: Direct exact match from source data field
+- 0.80-0.94: Clear match with minor formatting normalization applied
+- 0.65-0.79: Inferred/mapped from a related or similar field
+- 0.40-0.64: AI inference with moderate confidence
+- 0.10-0.39: Low confidence guess
+- 0.0: Missing (strict mode only — field not found in data)
+"""
+    system_parts.append(confidence_guide)
+
+    required_json_format = '''{
+  "fields": {
+    "PDF Field Name": {
+      "value": "the filled value, or MISSING_INFORMATION if unavailable",
+      "confidence": 0.95,
+      "source": "exact description e.g. JotForm businessName field, or Agent instruction default",
+      "reasoning": "one-line explanation",
+      "is_missing": false
+    }
+  },
+  "conflicts": [
+    {
+      "field": "field name",
+      "values": [{"source": "...", "value": "..."}],
+      "description": "brief description of the conflict"
+    }
+  ],
+  "missing_fields": ["list of field names that could not be filled"]
+}'''
+
+    user_content = f"""Applicant data (source: {', '.join(set(str(k)[:30] for k in list(form_data.keys())[:5]))} etc.):
+{json.dumps(form_data, indent=2)}
+
+Fill **{insurer_name}** PDF. All fields to fill:
+{chr(10).join(f'- {f}' for f in pdf_fields)}
+
+{'STRICT MODE: Only use data explicitly present above. Mark anything else as MISSING_INFORMATION.' if strict_mode else 'INTELLIGENCE MODE: Use best judgment and cite your sources and confidence.'}
+
+Return this exact JSON structure:
+{required_json_format}"""
 
     response = client.chat.completions.create(
         model=CONFIG["OPENAI_MODEL"],
         temperature=0,
         response_format={"type": "json_object"},
         messages=[
-            {"role": "system", "content": system_content},
-            {"role": "user",
-             "content": f"""Applicant data:
-{json.dumps(form_data, indent=2)}
-
-Fill **{insurer_name}** PDF. Fields:
-{chr(10).join(f'- {f}' for f in pdf_fields)}
-
-Rules: Yes/No fields → "Yes"/"No". Dates → MM/DD/YYYY. $ amounts include commas. Percentages include %. Employee rows: first → EE 1, etc. Omit empty fields. Where applicant data is missing but the insurer context above provides a default value, use that default.
-
-Return JSON: {{"PDF Field Name": "value"}}"""}
+            {"role": "system", "content": "\n\n".join(system_parts)},
+            {"role": "user",   "content": user_content}
         ],
     )
-    mapping = json.loads(response.choices[0].message.content)
-    logger.info(f"  OpenAI mapped {len(mapping)} fields for {insurer_name}")
-    return mapping
+
+    try:
+        raw = json.loads(response.choices[0].message.content)
+        # Normalize: handle models that return flat dict instead of new format
+        if "fields" not in raw:
+            # Old-style flat dict — wrap it
+            fields = {}
+            for k, v in raw.items():
+                fields[k] = {"value": str(v), "confidence": 0.75, "source": "AI mapping",
+                             "reasoning": "Legacy format response", "is_missing": False}
+            raw = {"fields": fields, "conflicts": [], "missing_fields": []}
+        # Ensure all fields have required keys
+        for fname, fdata in raw.get("fields", {}).items():
+            if not isinstance(fdata, dict):
+                raw["fields"][fname] = {"value": str(fdata), "confidence": 0.7,
+                                        "source": "AI", "reasoning": "", "is_missing": False}
+            else:
+                fdata.setdefault("confidence", 0.7)
+                fdata.setdefault("source", "AI mapping")
+                fdata.setdefault("reasoning", "")
+                fdata.setdefault("is_missing", fdata.get("value") == "MISSING_INFORMATION")
+    except Exception as e:
+        logger.error(f"map_fields_with_ai parse error: {e}")
+        raw = {"fields": {}, "conflicts": [], "missing_fields": list(pdf_fields)}
+
+    filled_count  = sum(1 for f in raw["fields"].values() if not f.get("is_missing"))
+    missing_count = len(raw.get("missing_fields", []))
+    avg_conf = (sum(f.get("confidence", 0) for f in raw["fields"].values() if not f.get("is_missing")) /
+                max(filled_count, 1))
+    logger.info(f"  OpenAI: {filled_count} filled, {missing_count} missing, avg confidence={avg_conf:.2f} [{insurer_name}]")
+    return raw
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -880,22 +1073,32 @@ def send_email(filled_pdfs, applicant):
         s.starttls()
         s.login(CONFIG["SMTP_USER"], CONFIG["SMTP_PASSWORD"])
         s.sendmail(CONFIG["SMTP_USER"], CONFIG["RECIPIENT_EMAIL"], msg.as_string())
-    logger.info(f"✉️  Email sent to {CONFIG['RECIPIENT_EMAIL']}")
+    logger.info(f"Email sent to {CONFIG['RECIPIENT_EMAIL']}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# BACKGROUND FILL JOB
+# BACKGROUND FILL JOB (upgraded with strict_mode, agent_instructions, audit)
 # ─────────────────────────────────────────────────────────────────────────────
-def run_fill_job(sub_id, insurer_ids):
+def run_fill_job(sub_id, insurer_ids, agent_instructions="", strict_mode=False):
     sub = get_submission(sub_id)
     if not sub:
         return
+
+    # Save agent instructions and strict mode to submission
+    with get_db() as db:
+        try:
+            db.execute("UPDATE submissions SET agent_instructions=?, strict_mode=? WHERE id=?",
+                       (agent_instructions, int(strict_mode), sub_id))
+            db.commit()
+        except Exception:
+            pass
 
     form_data = get_form_data(sub)
     applicant = sub["applicant"] or extract_applicant_name(form_data)
     selected  = [i for i in load_insurers() if i["id"] in insurer_ids]
 
-    jobs = [{"insurer": i["name"], "id": i["id"], "status": "pending", "file": None} for i in selected]
+    jobs = [{"insurer": i["name"], "id": i["id"], "status": "pending", "file": None,
+             "confidence_avg": None, "missing_count": 0, "conflict_count": 0} for i in selected]
     update_submission(sub_id, "processing", jobs)
 
     filled_pdfs = []
@@ -903,19 +1106,63 @@ def run_fill_job(sub_id, insurer_ids):
         jobs[idx]["status"] = "processing"
         update_submission(sub_id, "processing", jobs)
         try:
-            pdf_fields    = get_pdf_fields(ins["pdf"])
-            field_mapping = map_fields_with_ai(form_data, pdf_fields, ins["name"],
-                                               ins.get("prompt", ""))
-            pdf_bytes     = fill_pdf(field_mapping, ins["pdf"])
-            file_path     = save_filled_pdf(sub_id, ins["id"], pdf_bytes)
+            pdf_fields = get_pdf_fields(ins["pdf"])
+            result     = map_fields_with_ai(
+                form_data, pdf_fields, ins["name"],
+                ins.get("prompt", ""), agent_instructions, strict_mode
+            )
+            fields_dict    = result.get("fields", {})
+            conflicts      = result.get("conflicts", [])
+            missing_fields = result.get("missing_fields", [])
+
+            # Build flat mapping for PDF filling (skip missing)
+            flat_mapping = {
+                fname: fdata["value"]
+                for fname, fdata in fields_dict.items()
+                if not fdata.get("is_missing") and fdata.get("value") not in ("", "MISSING_INFORMATION", None)
+            }
+
+            # Compute stats
+            conf_values = [f["confidence"] for f in fields_dict.values() if not f.get("is_missing")]
+            avg_conf    = round(sum(conf_values) / max(len(conf_values), 1), 3)
+
+            # Save structured results
+            save_fill_results(sub_id, ins["id"], strict_mode, agent_instructions,
+                              fields_dict, conflicts, missing_fields)
+
+            # Write audit entries
+            for fname, fdata in fields_dict.items():
+                if fdata.get("is_missing"):
+                    add_audit_entry(sub_id, ins["id"], fname, "missing_flagged",
+                                    None, "MISSING_INFORMATION", fdata.get("source", ""),
+                                    0.0, strict_mode)
+                else:
+                    add_audit_entry(sub_id, ins["id"], fname, "autofill",
+                                    None, fdata.get("value", ""),
+                                    fdata.get("source", "AI"), fdata.get("confidence", 0.7),
+                                    strict_mode)
+            for conflict in conflicts:
+                add_audit_entry(sub_id, ins["id"], conflict.get("field", ""),
+                                "conflict_resolved", None, str(conflict),
+                                "Multiple sources", 0.5, strict_mode)
+
+            # Fill the PDF
+            pdf_bytes = fill_pdf(flat_mapping, ins["pdf"])
+            file_path = save_filled_pdf(sub_id, ins["id"], pdf_bytes)
             filled_pdfs.append((ins["name"], pdf_bytes))
-            jobs[idx]["status"] = "done"
-            jobs[idx]["file"]   = file_path
-            logger.info(f"✅ Filled {ins['name']} → {file_path}")
+
+            jobs[idx].update({
+                "status":         "done",
+                "file":           file_path,
+                "confidence_avg": avg_conf,
+                "missing_count":  len(missing_fields),
+                "conflict_count": len(conflicts),
+            })
+            logger.info(f"Filled {ins['name']} (conf={avg_conf}, missing={len(missing_fields)}, conflicts={len(conflicts)})")
         except Exception as e:
             jobs[idx]["status"] = "error"
             jobs[idx]["error"]  = str(e)
-            logger.error(f"❌ {ins['name']}: {e}\n{traceback.format_exc()}")
+            logger.error(f"{ins['name']}: {e}\n{traceback.format_exc()}")
         update_submission(sub_id, "processing", jobs)
 
     if filled_pdfs:
@@ -959,19 +1206,101 @@ def api_submission_detail(sub_id):
         return jsonify({"error": "not found"}), 404
     form_data = get_form_data(sub)
     return jsonify({
-        "id": sub["id"], "applicant": sub["applicant"],
-        "form_id": sub.get("form_id"), "source": sub.get("source", "jotform"),
-        "received_at": sub["received_at"], "status": sub["status"],
-        "updated_at": sub["updated_at"], "jobs": json.loads(sub["jobs"]),
-        "form_data": form_data,
+        "id":                 sub["id"],
+        "applicant":          sub["applicant"],
+        "form_id":            sub.get("form_id"),
+        "source":             sub.get("source", "jotform"),
+        "received_at":        sub["received_at"],
+        "status":             sub["status"],
+        "updated_at":         sub["updated_at"],
+        "jobs":               json.loads(sub["jobs"]),
+        "form_data":          form_data,
+        "agent_instructions": sub.get("agent_instructions", ""),
+        "strict_mode":        bool(sub.get("strict_mode", 0)),
     })
 
 
+# ── Agent instructions + strict mode save ────────────────────────────────────
+
+@app.route("/api/submissions/<int:sub_id>/instructions", methods=["POST"])
+def api_save_instructions(sub_id):
+    body        = request.get_json(force=True) or {}
+    agent_instr = body.get("agent_instructions", "").strip()
+    strict_mode = bool(body.get("strict_mode", False))
+    if not get_submission(sub_id):
+        return jsonify({"error": "not found"}), 404
+    with get_db() as db:
+        try:
+            db.execute("UPDATE submissions SET agent_instructions=?, strict_mode=? WHERE id=?",
+                       (agent_instr, int(strict_mode), sub_id))
+            db.commit()
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+    return jsonify({"status": "saved", "strict_mode": strict_mode,
+                    "has_instructions": bool(agent_instr)})
+
+
+# ── Fill results (per submission + insurer) ───────────────────────────────────
+
+@app.route("/api/submissions/<int:sub_id>/fill-results/<ins_id>", methods=["GET"])
+def api_fill_results(sub_id, ins_id):
+    r = get_fill_results(sub_id, ins_id)
+    if not r:
+        return jsonify({"error": "No fill results found"}), 404
+    return jsonify(r)
+
+
+# ── Field override ────────────────────────────────────────────────────────────
+
+@app.route("/api/submissions/<int:sub_id>/override", methods=["POST"])
+def api_override_field(sub_id):
+    body       = request.get_json(force=True) or {}
+    ins_id     = body.get("ins_id", "").strip()
+    field_name = body.get("field_name", "").strip()
+    new_value  = body.get("new_value", "").strip()
+    agent_note = body.get("agent_note", "").strip()
+    if not all([ins_id, field_name, new_value is not None]):
+        return jsonify({"error": "ins_id, field_name, new_value required"}), 400
+    r = get_fill_results(sub_id, ins_id)
+    if not r:
+        return jsonify({"error": "Fill results not found — fill the PDF first"}), 404
+    fields    = r["fields"]
+    old_value = fields.get(field_name, {}).get("value", "")
+    fields[field_name] = {
+        "value":      new_value,
+        "confidence": 1.0,
+        "source":     "Manual Override by Agent",
+        "reasoning":  f"Agent override: {agent_note}" if agent_note else "Agent manual override",
+        "is_missing": False,
+    }
+    strict_mode = bool(r.get("strict_mode", False))
+    save_fill_results(sub_id, ins_id, strict_mode, r.get("agent_instructions", ""),
+                      fields, r["conflicts"], r["missing_fields"])
+    add_audit_entry(sub_id, ins_id, field_name, "override",
+                    old_value, new_value, "Manual Override", 1.0, strict_mode, agent_note)
+    logger.info(f"Override: sub#{sub_id} ins={ins_id} field={field_name} '{old_value}'->'{new_value}'")
+    return jsonify({"status": "overridden", "field": field_name,
+                    "old_value": old_value, "new_value": new_value})
+
+
+# ── Audit log ─────────────────────────────────────────────────────────────────
+
+@app.route("/api/audit-log", methods=["GET"])
+def api_audit_log():
+    sub_id = request.args.get("sub_id", type=int)
+    limit  = request.args.get("limit", 200, type=int)
+    return jsonify(get_audit_log(sub_id=sub_id, limit=limit))
+
+
+# ── Fill trigger ──────────────────────────────────────────────────────────────
+
 @app.route("/api/fill", methods=["POST"])
 def api_fill():
-    body        = request.get_json(force=True) or {}
-    sub_id      = body.get("submission_id")
-    insurer_ids = body.get("insurer_ids", [])
+    body           = request.get_json(force=True) or {}
+    sub_id         = body.get("submission_id")
+    insurer_ids    = body.get("insurer_ids", [])
+    agent_instr    = body.get("agent_instructions", "").strip()
+    strict_mode    = bool(body.get("strict_mode", False))
     if not sub_id or not insurer_ids:
         return jsonify({"error": "submission_id and insurer_ids required"}), 400
     if not get_submission(sub_id):
@@ -980,8 +1309,13 @@ def api_fill():
     bad   = [i for i in insurer_ids if i not in valid]
     if bad:
         return jsonify({"error": f"Unknown/disabled insurers: {bad}"}), 400
-    threading.Thread(target=run_fill_job, args=(sub_id, insurer_ids), daemon=True).start()
-    return jsonify({"status": "started", "submission_id": sub_id, "insurers": insurer_ids}), 202
+    threading.Thread(
+        target=run_fill_job,
+        args=(sub_id, insurer_ids, agent_instr, strict_mode),
+        daemon=True
+    ).start()
+    return jsonify({"status": "started", "submission_id": sub_id,
+                    "insurers": insurer_ids, "strict_mode": strict_mode}), 202
 
 
 @app.route("/api/download/<int:sub_id>/<ins_id>", methods=["GET"])
@@ -1062,12 +1396,12 @@ def api_upload_submission():
     ext_id    = f"upload_{ts}_{safe_fn}"
     sub_id    = save_submission(applicant, flat, external_id=ext_id,
                                 form_id="file_upload", source="file_upload")
-    logger.info(f"📁 File upload submission #{sub_id} — {applicant} ({filename})")
+    logger.info(f"File upload submission #{sub_id} — {applicant} ({filename})")
     return jsonify({"status": "created", "id": sub_id, "applicant": applicant,
                     "fields_extracted": len(flat)}), 201
 
 
-# ── Insurer routes (unchanged) ────────────────────────────────────────────────
+# ── Insurer routes ────────────────────────────────────────────────────────────
 
 @app.route("/api/insurers", methods=["GET"])
 def api_insurers():
@@ -1112,7 +1446,7 @@ def api_upload_insurer_pdf():
                           "enabled": True, "prompt": prompt,
                           "notes": "Added via dashboard"})
     save_insurers(insurers)
-    logger.info(f"✅ Insurer added: {name} — {field_count} fields, prompt={'yes' if prompt else 'none'}")
+    logger.info(f"Insurer added: {name} — {field_count} fields, prompt={'yes' if prompt else 'none'}")
     return jsonify({"status": "added", "id": ins_id, "name": name, "field_count": field_count}), 201
 
 
@@ -1126,7 +1460,7 @@ def api_update_insurer_prompt(ins_id):
         if ins["id"] == ins_id:
             ins["prompt"] = prompt
             save_insurers(insurers)
-            logger.info(f"📝 Prompt updated for {ins['name']}")
+            logger.info(f"Prompt updated for {ins['name']}")
             return jsonify({"status": "updated", "id": ins_id,
                             "has_prompt": bool(prompt)})
     return jsonify({"error": "not found"}), 404
@@ -1171,12 +1505,12 @@ def api_forms():
 
 @app.route("/api/forms", methods=["POST"])
 def api_add_form():
-    body    = request.get_json(force=True) or {}
-    name    = body.get("name", "").strip()
-    ftype   = body.get("type", "jotform").strip()   # jotform | google_forms | agencyzoom
-    form_id = body.get("form_id", "").strip()
+    body     = request.get_json(force=True) or {}
+    name     = body.get("name", "").strip()
+    ftype    = body.get("type", "jotform").strip()   # jotform | google_forms | agencyzoom
+    form_id  = body.get("form_id", "").strip()
     sheet_id = body.get("sheet_id", "").strip()
-    desc    = body.get("description", "").strip()
+    desc     = body.get("description", "").strip()
 
     if not name:
         return jsonify({"error": "name is required"}), 400
@@ -1192,12 +1526,12 @@ def api_add_form():
         return jsonify({"error": "This JotForm ID is already registered"}), 409
 
     entry = {"id": fid, "name": name, "type": ftype, "description": desc, "enabled": True}
-    if ftype == "jotform":     entry["form_id"]  = form_id
+    if ftype == "jotform":      entry["form_id"]  = form_id
     if ftype == "google_forms": entry["sheet_id"] = sheet_id
 
     forms.append(entry)
     save_forms(forms)
-    logger.info(f"✅ Source added: {name} ({ftype})")
+    logger.info(f"Source added: {name} ({ftype})")
     return jsonify({"status": "added", **entry}), 201
 
 
@@ -1269,14 +1603,14 @@ if __name__ == "__main__":
     forms   = load_forms()
 
     logger.info("=" * 60)
-    logger.info("🚀 Multi-Source Insurance Auto-Fill System")
+    logger.info("Multi-Source Insurance Auto-Fill System")
     logger.info(f"   Dashboard:      http://localhost:{CONFIG['PORT']}/")
     logger.info(f"   Insurers:       {[i['name'] for i in enabled]}")
     logger.info(f"   Sources:        {[f['name'] for f in forms]}")
     logger.info(f"   Auto-poll:      every {CONFIG['POLL_INTERVAL']}s")
-    logger.info(f"   JotForm API:    {'✅' if CONFIG['JOTFORM_API_KEY'] else '❌ not set'}")
-    logger.info(f"   Agency Zoom:    {'✅' if CONFIG['AZ_API_KEY'] else '❌ not set'}")
-    logger.info(f"   Google Forms:   {'✅' if Path(CONFIG['GOOGLE_CREDENTIALS_FILE']).exists() else '❌ credentials not found'}")
+    logger.info(f"   JotForm API:    {'OK' if CONFIG['JOTFORM_API_KEY'] else 'not set'}")
+    logger.info(f"   Agency Zoom:    {'OK' if CONFIG['AZ_API_KEY'] else 'not set'}")
+    logger.info(f"   Google Forms:   {'OK' if Path(CONFIG['GOOGLE_CREDENTIALS_FILE']).exists() else 'credentials not found'}")
     logger.info(f"   Recipient:      {CONFIG['RECIPIENT_EMAIL']}")
     logger.info("=" * 60)
 
