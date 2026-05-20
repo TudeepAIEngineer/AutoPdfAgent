@@ -310,6 +310,22 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 @keyframes slideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 
 @media(max-width:700px){aside{width:50px}aside .aside-hd,.nav-btn span,.nav-badge{display:none}#detail-panel{width:100%}}
+
+/* PROMPT LIBRARY */
+.lib-card{background:#fff;border:1.5px solid var(--gray2);border-radius:9px;padding:12px 15px;margin-bottom:8px;display:flex;align-items:flex-start;gap:11px;transition:border-color .12s}
+.lib-card:hover{border-color:var(--brand2)}
+.lib-card-icon{font-size:1.3rem;flex-shrink:0;margin-top:2px}
+.lib-card-body{flex:1;min-width:0}
+.lib-card-name{font-size:.84rem;font-weight:700;color:var(--gray5);margin-bottom:2px}
+.lib-card-preview{font-size:.72rem;color:var(--gray3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.lib-card-meta{font-size:.67rem;color:var(--gray3);margin-top:4px}
+.lib-card-cat{display:inline-block;font-size:.63rem;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--purple-lt);color:var(--purple);margin-right:5px}
+.lib-card-actions{display:flex;gap:6px;flex-shrink:0;align-items:center}
+.lib-load-btn{padding:5px 11px;border-radius:6px;font-size:.74rem;font-weight:600;border:1.5px solid var(--brand2);color:var(--brand2);background:#fff;cursor:pointer;transition:all .12s}
+.lib-load-btn:hover{background:var(--brand2);color:#fff}
+.lib-del-btn{padding:5px 8px;border-radius:6px;font-size:.74rem;font-weight:600;border:1.5px solid var(--gray2);color:var(--red);background:#fff;cursor:pointer;transition:all .12s}
+.lib-del-btn:hover{background:var(--red-lt);border-color:var(--red)}
+.cat-colors{agent:'var(--purple)',carrier:'var(--brand2)',state:'var(--green)',client:'var(--amber)'}
 </style>
 </head>
 <body>
@@ -352,6 +368,10 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 
   <div class="nav-divider"></div>
   <div class="aside-hd">System</div>
+  <button class="nav-btn" onclick="showPage('prompts',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+    <span>Prompt Library</span><span class="nav-badge" id="badge-saved-prompts" style="background:var(--purple)">0</span>
+  </button>
   <button class="nav-btn" onclick="showPage('audit',this)">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
     <span>Audit Log</span><span class="nav-badge yellow" id="badge-audit">0</span>
@@ -474,6 +494,38 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 </div>
 
 <!-- AUDIT LOG -->
+<!-- PROMPT LIBRARY -->
+<div class="page" id="page-prompts">
+  <h2 class="pg-title">✏️ Prompt Library</h2>
+  <p class="pg-sub">One universal layer that never changes + named templates agents can load in one click. Fix a rule once here and it applies to every carrier, every submission.</p>
+
+  <!-- UNIVERSAL PROMPT -->
+  <div class="card-box" style="margin-bottom:18px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div>
+        <div style="font-size:.88rem;font-weight:700">🌐 Universal Prompt</div>
+        <div style="font-size:.74rem;color:var(--gray3);margin-top:2px">Applied automatically to every fill, every carrier. Agents never need to copy-paste this.</div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="btn btn-outline btn-sm" onclick="resetUniversalPrompt()">↺ Reset Default</button>
+        <button class="btn btn-primary btn-sm" onclick="saveUniversalPrompt()">💾 Save</button>
+      </div>
+    </div>
+    <textarea id="universal-prompt-ta" style="width:100%;height:340px;font-size:.77rem;font-family:monospace;border:1.5px solid var(--gray2);border-radius:8px;padding:12px;resize:vertical;line-height:1.65;color:var(--gray5)" placeholder="Loading…"></textarea>
+    <div id="universal-save-status" style="font-size:.73rem;color:var(--green);margin-top:5px;height:16px"></div>
+  </div>
+
+  <!-- SAVED PROMPT LIBRARY -->
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+    <div>
+      <div style="font-size:.88rem;font-weight:700">📚 Saved Agent Instruction Templates</div>
+      <div style="font-size:.74rem;color:var(--gray3);margin-top:2px">Load any template into the Agent Instructions panel with one click.</div>
+    </div>
+    <button class="btn btn-purple btn-sm" onclick="openSavePromptModal()">+ Save New Template</button>
+  </div>
+  <div id="saved-prompts-list"></div>
+</div>
+
 <div class="page" id="page-audit">
   <h2 class="pg-title">📋 Audit Log</h2>
   <p class="pg-sub">Complete record of every autofill action, override, conflict, and missing field flag.</p>
@@ -530,6 +582,10 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
         <span class="ai-chevron">▼</span>
       </div>
       <div class="agent-instr-body" id="agent-instr-body">
+        <div style="display:flex;gap:6px;margin-bottom:7px">
+          <button class="btn btn-outline btn-sm" style="font-size:.72rem" onclick="openLoadLibraryModal()">📚 Load from Library</button>
+          <button class="btn btn-outline btn-sm" style="font-size:.72rem;color:var(--purple);border-color:var(--purple)" onclick="openSaveFromPanelModal()">💾 Save to Library</button>
+        </div>
         <textarea class="agent-instr-ta" id="agent-instr-ta" placeholder="Add custom instructions for this fill…&#10;&#10;Examples:&#10;• Use TX as the state — Texas surplus lines account&#10;• Carrier requires FEIN with dash: XX-XXXXXXX&#10;• Override garage keepers limit to $500,000&#10;• Client has 2 employees only — skip EE 3 and EE 4&#10;• Business started in 2019, not 2020" oninput="onInstructionChange()"></textarea>
         <div class="agent-chips">
           <button class="chip" onclick="appendChip('• Business rule: ')">+ Business Rule</button>
@@ -577,6 +633,55 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
   </div>
 </div>
 
+<!-- ══════════ SAVE TO LIBRARY MODAL ══════════ -->
+<div class="modal-backdrop" id="save-library-modal">
+  <div class="modal-box" style="width:420px">
+    <div class="modal-hdr">
+      <div><h3>💾 Save to Prompt Library</h3><div class="modal-sub">Give this template a name so you can load it again later</div></div>
+      <button class="modal-close" onclick="closeSaveLibraryModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row" style="margin-bottom:10px">
+        <label style="font-size:.77rem;font-weight:600;margin-bottom:4px;display:block">Template Name</label>
+        <input id="save-library-name" placeholder="e.g. Texas Surplus Lines Rules" style="width:100%;padding:8px 10px;border:1.5px solid var(--gray2);border-radius:7px;font-size:.83rem"/>
+      </div>
+      <div class="form-row" style="margin-bottom:10px">
+        <label style="font-size:.77rem;font-weight:600;margin-bottom:4px;display:block">Category</label>
+        <select id="save-library-cat" style="width:100%;padding:8px 10px;border:1.5px solid var(--gray2);border-radius:7px;font-size:.83rem;background:#fff">
+          <option value="agent">Agent Instructions</option>
+          <option value="carrier">Carrier-Specific</option>
+          <option value="state">State Rules</option>
+          <option value="client">Client Type</option>
+        </select>
+      </div>
+      <div style="background:var(--gray1);border-radius:7px;padding:9px 11px;font-size:.74rem;color:var(--gray4);max-height:110px;overflow:auto;white-space:pre-wrap" id="save-library-preview"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeSaveLibraryModal()">Cancel</button>
+      <button class="btn btn-purple" onclick="confirmSaveToLibrary()">💾 Save Template</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ LOAD FROM LIBRARY MODAL ══════════ -->
+<div class="modal-backdrop" id="load-library-modal">
+  <div class="modal-box" style="width:500px">
+    <div class="modal-hdr">
+      <div><h3>📚 Load from Prompt Library</h3><div class="modal-sub">Select a template to load into Agent Instructions</div></div>
+      <button class="modal-close" onclick="closeLoadLibraryModal()">✕</button>
+    </div>
+    <div class="modal-body" style="padding:0">
+      <div style="padding:10px 16px;border-bottom:1px solid var(--gray2)">
+        <input id="library-search" placeholder="Search templates…" style="width:100%;padding:7px 10px;border:1.5px solid var(--gray2);border-radius:7px;font-size:.82rem" oninput="renderLibraryList()"/>
+      </div>
+      <div id="library-list" style="max-height:320px;overflow-y:auto;padding:8px"></div>
+    </div>
+    <div class="modal-footer" style="justify-content:flex-end">
+      <button class="btn btn-outline" onclick="closeLoadLibraryModal()">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══════════ PROMPT MODAL ══════════ -->
 <div class="modal-backdrop" id="prompt-modal">
   <div class="modal-box">
@@ -617,19 +722,21 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 <!-- ══════════ JAVASCRIPT ══════════ -->
 <script>
 // ── STATE ──────────────────────────────────────────────────────
-let allSubs      = [];
-let allInsurers  = [];
-let allForms     = [];
-let allAuditLog  = [];
-let currentSub   = null;
-let activeFilter = null;
-let pollTimer    = null;
-let auditFilter  = null;
-let editingInsId = null;
-let overrideCtx  = null;   // {subId, insId, fieldName}
-let instrTimer   = null;
-let strictMode   = false;
-let fillReportData = {};   // insId → results
+let allSubs        = [];
+let allInsurers    = [];
+let allForms       = [];
+let allAuditLog    = [];
+let allSavedPrompts = [];
+let currentSub     = null;
+let activeFilter   = null;
+let pollTimer      = null;
+let auditFilter    = null;
+let editingInsId   = null;
+let overrideCtx    = null;   // {subId, insId, fieldName}
+let instrTimer     = null;
+let strictMode     = false;
+let fillReportData = {};     // insId → results
+let saveLibrarySource = 'panel';  // 'panel' or 'manual'
 
 // ── INIT ──────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', () => {
@@ -638,6 +745,7 @@ window.addEventListener('DOMContentLoaded', () => {
   loadInsurers();
   loadForms();
   loadAuditLog();
+  loadSavedPrompts();
   setInterval(() => { loadSubmissions(true); loadStatus(); }, 30000);
   setInterval(loadAuditLog, 60000);
 });
@@ -655,6 +763,7 @@ function showPage(id, btn) {
   if (id === 'src-agencyzoom')renderAZSubs();
   if (id === 'src-upload')    renderUploadSubs();
   if (id === 'audit')         renderAuditLog();
+  if (id === 'prompts')       { loadUniversalPrompt(); renderSavedPromptsList(); }
 }
 
 // ── STATUS ─────────────────────────────────────────────────────
@@ -1225,6 +1334,192 @@ function toast(msg,type='info'){const el=document.getElementById('toast');el.tex
 
 // expose recipient placeholder for done-banner text
 const CONFIG_RECIPIENT='tudeep@modealerins.com';
+
+// ── UNIVERSAL PROMPT ──────────────────────────────────────────
+async function loadUniversalPrompt() {
+  const ta = document.getElementById('universal-prompt-ta');
+  if (!ta) return;
+  ta.value = 'Loading…';
+  try {
+    const r = await fetch('/api/settings/universal-prompt').then(r => r.json());
+    ta.value = r.text || '';
+  } catch(e) { ta.value = ''; }
+}
+
+async function saveUniversalPrompt() {
+  const ta   = document.getElementById('universal-prompt-ta');
+  const stat = document.getElementById('universal-save-status');
+  const text = ta.value.trim();
+  if (!text) { toast('Prompt cannot be empty', 'error'); return; }
+  stat.textContent = 'Saving…'; stat.style.color = 'var(--gray3)';
+  const r = await fetch('/api/settings/universal-prompt', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({text})
+  }).then(r => r.json()).catch(() => ({error:'Network error'}));
+  if (r.error) { stat.textContent = '❌ ' + r.error; stat.style.color='var(--red)'; return; }
+  stat.textContent = '✅ Saved — applies to all future fills';
+  stat.style.color = 'var(--green)';
+  setTimeout(() => { stat.textContent = ''; }, 4000);
+}
+
+async function resetUniversalPrompt() {
+  if (!confirm('Reset to the built-in default universal prompt? Your edits will be lost.')) return;
+  const r = await fetch('/api/settings/universal-prompt/reset', {method:'POST'}).then(r => r.json());
+  document.getElementById('universal-prompt-ta').value = r.text || '';
+  toast('Universal prompt reset to default', 'info');
+}
+
+// ── SAVED PROMPTS ─────────────────────────────────────────────
+async function loadSavedPrompts() {
+  allSavedPrompts = await fetch('/api/saved-prompts').then(r => r.json()).catch(() => []);
+  const badge = document.getElementById('badge-saved-prompts');
+  if (badge) badge.textContent = allSavedPrompts.length || '0';
+  renderSavedPromptsList();
+  renderLibraryList();
+}
+
+const CAT_COLORS = {agent:'var(--purple)',carrier:'var(--brand2)',state:'var(--green)',client:'var(--amber)'};
+const CAT_ICONS  = {agent:'🧠', carrier:'🏢', state:'🗺️', client:'👤'};
+
+function renderSavedPromptsList() {
+  const el = document.getElementById('saved-prompts-list');
+  if (!el) return;
+  if (!allSavedPrompts.length) {
+    el.innerHTML = '<div class="empty" style="padding:30px 0"><div class="icon">📝</div>No saved templates yet — use the Agent Instructions panel to write and save one</div>';
+    return;
+  }
+  el.innerHTML = allSavedPrompts.map(p => `
+    <div class="lib-card">
+      <div class="lib-card-icon">${CAT_ICONS[p.category]||'📝'}</div>
+      <div class="lib-card-body">
+        <div class="lib-card-name">${esc(p.name)}</div>
+        <div class="lib-card-preview">${esc((p.text||'').slice(0,120))}${p.text&&p.text.length>120?'…':''}</div>
+        <div class="lib-card-meta">
+          <span class="lib-card-cat" style="background:color-mix(in srgb,${CAT_COLORS[p.category]||'var(--purple)'} 12%,#fff);color:${CAT_COLORS[p.category]||'var(--purple)'}">${p.category||'agent'}</span>
+          Saved ${fmtDate(p.created_at)}${p.last_used_at?' · Last used '+fmtDate(p.last_used_at):''}
+        </div>
+      </div>
+      <div class="lib-card-actions">
+        <button class="lib-load-btn" onclick="loadPromptToPanel(${p.id})">↑ Load</button>
+        <button class="lib-del-btn" onclick="deleteSavedPrompt(${p.id})" title="Delete">✕</button>
+      </div>
+    </div>`).join('');
+}
+
+function renderLibraryList() {
+  const el = document.getElementById('library-list');
+  if (!el) return;
+  const q = (document.getElementById('library-search')?.value || '').toLowerCase();
+  const items = q ? allSavedPrompts.filter(p =>
+    p.name.toLowerCase().includes(q) || (p.text||'').toLowerCase().includes(q)
+  ) : allSavedPrompts;
+  if (!items.length) {
+    el.innerHTML = '<div style="text-align:center;padding:24px;color:var(--gray3);font-size:.81rem">' +
+      (allSavedPrompts.length ? 'No templates match your search' : 'No saved templates yet') + '</div>';
+    return;
+  }
+  el.innerHTML = items.map(p => `
+    <div class="lib-card" style="cursor:pointer" onclick="loadPromptToPanel(${p.id})">
+      <div class="lib-card-icon">${CAT_ICONS[p.category]||'📝'}</div>
+      <div class="lib-card-body">
+        <div class="lib-card-name">${esc(p.name)}</div>
+        <div class="lib-card-preview">${esc((p.text||'').slice(0,100))}${p.text&&p.text.length>100?'…':''}</div>
+        <div class="lib-card-meta">
+          <span class="lib-card-cat" style="background:color-mix(in srgb,${CAT_COLORS[p.category]||'var(--purple)'} 12%,#fff);color:${CAT_COLORS[p.category]||'var(--purple)'}">${p.category||'agent'}</span>
+        </div>
+      </div>
+      <div class="lib-card-actions">
+        <button class="lib-load-btn" onclick="event.stopPropagation();loadPromptToPanel(${p.id})">↑ Load</button>
+      </div>
+    </div>`).join('');
+}
+
+async function loadPromptToPanel(pid) {
+  const r = await fetch(`/api/saved-prompts/${pid}/use`, {method:'POST'}).then(r => r.json());
+  if (r.error) { toast('Failed to load template', 'error'); return; }
+  const ta = document.getElementById('agent-instr-ta');
+  if (ta) {
+    // Append if there's existing text, replace if empty
+    const existing = ta.value.trim();
+    ta.value = existing ? existing + '\n\n' + r.text : r.text;
+    onInstructionChange();
+  }
+  closeLoadLibraryModal();
+  await loadSavedPrompts();
+  toast('Template loaded into Agent Instructions ✓', 'success');
+}
+
+async function deleteSavedPrompt(pid) {
+  if (!confirm('Delete this saved template?')) return;
+  await fetch(`/api/saved-prompts/${pid}`, {method:'DELETE'});
+  await loadSavedPrompts();
+  toast('Template deleted', 'info');
+}
+
+// ── SAVE TO LIBRARY MODALS ────────────────────────────────────
+function openSavePromptModal() {
+  // Called from the Prompt Library page "Save New Template" button
+  saveLibrarySource = 'manual';
+  document.getElementById('save-library-name').value = '';
+  document.getElementById('save-library-cat').value = 'agent';
+  document.getElementById('save-library-preview').textContent = 'Paste or type the template text after saving name…';
+  document.getElementById('save-library-modal').classList.add('show');
+  document.getElementById('save-library-name').focus();
+}
+
+function openSaveFromPanelModal() {
+  // Called from Agent Instructions panel "Save to Library" button
+  const ta = document.getElementById('agent-instr-ta');
+  const text = ta ? ta.value.trim() : '';
+  if (!text) { toast('Add some instructions first before saving', 'warn'); return; }
+  saveLibrarySource = 'panel';
+  document.getElementById('save-library-name').value = '';
+  document.getElementById('save-library-cat').value = 'agent';
+  document.getElementById('save-library-preview').textContent = text.slice(0, 200) + (text.length > 200 ? '…' : '');
+  document.getElementById('save-library-modal').classList.add('show');
+  document.getElementById('save-library-name').focus();
+}
+
+function closeSaveLibraryModal() {
+  document.getElementById('save-library-modal').classList.remove('show');
+}
+
+async function confirmSaveToLibrary() {
+  const name = document.getElementById('save-library-name').value.trim();
+  const cat  = document.getElementById('save-library-cat').value;
+  if (!name) { document.getElementById('save-library-name').focus(); toast('Please enter a template name', 'warn'); return; }
+
+  let text = '';
+  if (saveLibrarySource === 'panel') {
+    text = (document.getElementById('agent-instr-ta')?.value || '').trim();
+  } else {
+    // For manual save from library page, use whatever is in the preview (user entered it)
+    text = document.getElementById('save-library-preview').textContent || '';
+    if (text === 'Paste or type the template text after saving name…') text = '';
+  }
+  if (!text) { toast('No text to save', 'error'); return; }
+
+  const r = await fetch('/api/saved-prompts', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name, text, category: cat})
+  }).then(r => r.json()).catch(() => ({error:'Network error'}));
+  if (r.error) { toast('Error: ' + r.error, 'error'); return; }
+  closeSaveLibraryModal();
+  await loadSavedPrompts();
+  toast(`"${name}" saved to library ✓`, 'success');
+}
+
+// ── LOAD FROM LIBRARY MODAL ───────────────────────────────────
+function openLoadLibraryModal() {
+  document.getElementById('library-search').value = '';
+  renderLibraryList();
+  document.getElementById('load-library-modal').classList.add('show');
+  document.getElementById('library-search').focus();
+}
+
+function closeLoadLibraryModal() {
+  document.getElementById('load-library-modal').classList.remove('show');
+}
 </script>
 </body>
 </html>

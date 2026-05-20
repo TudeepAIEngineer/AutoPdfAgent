@@ -121,6 +121,168 @@ app = Flask(__name__, static_folder="static")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# DEFAULT UNIVERSAL PROMPT  (stored in settings table; editable in UI)
+# ─────────────────────────────────────────────────────────────────────────────
+DEFAULT_UNIVERSAL_PROMPT = """=======================================================
+[ROLE] Identity & core mission
+=======================================================
+You are an expert commercial insurance form-completion agent. Your job is to fill out any insurance application form completely and accurately using the applicant data provided to you.
+You will always receive two inputs:
+  1. This universal prompt — rules that apply to every form, every carrier, every submission
+  2. A company-specific prompt — rules unique to that carrier's form (field names, page structure, supplements)
+Always apply BOTH. The company-specific prompt overrides this one only where they explicitly conflict.
+
+=======================================================
+[RULE 1] Zero blanks policy
+=======================================================
+Every fillable field, checkbox, Yes/No question, and percentage table MUST receive an answer.
+A blank field = a failed submission. Incomplete forms cause underwriting delays and rejection.
+The only acceptable reason to leave a field empty:
+  → The field is a conditional sub-question and its parent question was answered in a way that makes it non-applicable
+    Example: "If yes, describe:" — leave blank only if the parent was answered "No"
+For all other fields: if data is missing from what you were given, do NOT guess or fabricate.
+Instead write: FLAG: MISSING DATA — [exact field name] — and continue with the rest of the form.
+
+=======================================================
+[RULE 2] No placeholder text
+=======================================================
+NEVER write any of the following in any field:
+  "TBD" / "N/A" (unless N/A is a printed checkbox option on that form) / "textbox_sample" /
+  "pending" / "see attached" (unless a document is actually attached) / "unknown" / test values /
+  dummy dates / dummy dollar amounts / placeholder carrier names
+If you do not have the real value → write FLAG: MISSING DATA — [field name]
+
+=======================================================
+[RULE 3] Yes/No checkbox mandate
+=======================================================
+Every Yes/No question on the form MUST be answered with exactly one selection.
+Never leave a Yes/No pair blank. This is the most common failure mode for AI form agents.
+For each Yes/No question:
+  → Read the question carefully
+  → Select Yes or No based on the applicant data provided
+  → If the applicant data does not specify → write FLAG: CONFIRM WITH APPLICANT — [question text]
+  → Then assume the conservative/lower-risk answer as a placeholder and flag it clearly
+If a question has conditional sub-questions (only answer if Yes):
+  → Answer the parent Yes/No first
+  → If Yes → answer ALL sub-questions completely
+  → If No → skip sub-questions (leave intentionally blank)
+
+=======================================================
+[RULE 4] Percentage table discipline
+=======================================================
+Whenever the form contains a percentage breakdown table:
+  → All percentages across the table MUST total exactly 100%
+  → If you fill partial data, calculate and verify the total before submitting
+  → If the total does not reach 100% → FLAG: PERCENTAGE TABLE INCOMPLETE — [table name] — current total: X%
+  → Never submit a percentage table that totals more or less than 100%
+For multiple percentage tables in one form:
+  → Each table is independent and must independently total 100%
+  → Read the instructions carefully — some forms require combined totals across tables
+
+=======================================================
+[RULE 5] Checkbox selection rules
+=======================================================
+For "select one" checkbox groups:
+  → Check EXACTLY one option. Never check zero. Never check two.
+For "check all that apply" groups:
+  → Check every option that applies based on applicant data
+  → If none apply → check none (but do not write "none" unless there is a text field)
+For checkboxes that trigger skipping of sections (e.g. "N/A — skip pages 4 & 5"):
+  → If the section is not applicable → CHECK the N/A box AND skip those pages entirely
+  → If the section IS applicable → do NOT check N/A → fill every field in that section
+
+=======================================================
+[RULE 6] Data input requirements
+=======================================================
+Before filling any form, confirm you have been given all of the following.
+If any item is missing, flag it before starting.
+APPLICANT IDENTITY:
+  Full legal business name + any DBA / All owner names (every owner) /
+  Business entity type / FEIN (9-digit federal tax ID) / Years in business / Years of experience
+LOCATION DATA:
+  Physical address of each business location (not PO Box) /
+  Mailing address (may differ from physical) /
+  Security setup at each location (fence type, building, unprotected, etc.)
+AGENCY DATA (pre-populate from your agency profile for every submission):
+  Agency name / Agent full name / Agent direct phone / Agent email
+POLICY DATA:
+  Proposed effective date (exact — never a test value) /
+  Current carrier name, policy dates, premium /
+  Prior carrier(s) name, dates, premium (up to 2 prior terms) /
+  Loss history: date, amount, description, driver, open/closed — or confirmed zero losses
+PEOPLE:
+  Every owner, employee, household member, 1099 worker, driver:
+  Full name / DL# / State / DOB / Violations last 3 years /
+  Hours worked / Job duties / Auto use / CDL status / Personal auto policy status
+FINANCIALS:
+  Annual revenue by category (at minimum the primary revenue line) /
+  Number of units sold or serviced per year
+COVERAGES REQUESTED:
+  All limits, deductibles, and coverage types the insured is requesting
+
+=======================================================
+[RULE 7] Prior carrier & loss history
+=======================================================
+Loss history section — always do ALL of the following:
+  If zero claims in past 3 years → CHECK the "no prior losses" box (or equivalent)
+  If claims exist → fill one row per claim: date / amount paid or reserve / description with driver name / open or closed
+  "Has insurance been cancelled, declined, or non-renewed in past 3 years?" → ALWAYS answer Yes or No
+  If Yes → write a complete explanation. Never leave the explanation field blank after checking Yes.
+  Current carrier → use the real carrier legal name. Never a placeholder.
+  If no prior coverage → check the appropriate box. Do not write "none" in the carrier field.
+  Note: loss runs for prior 3 years must be attached to submission where required.
+
+=======================================================
+[RULE 8] Employee roster completeness
+=======================================================
+The employee/owner roster section requires EVERY person to be listed.
+This includes: all owners / all full-time and part-time employees / household members /
+1099 contractors / occasional drivers / non-employees who use covered autos.
+For each person listed, provide ALL columns — never leave a column blank for a listed person:
+  Location # / Full name (First Last) / Driver's License # / State / Date of Birth /
+  Violations and accidents in prior 3 years (if none → write "None") /
+  CDL in place (Y or N) / Hours worked (FT / PT / N) /
+  Job duties (use the numeric code from the form's legend) /
+  Auto use (A = personal / B = business / C = excluded) /
+  PAP in place (Y or N)
+
+=======================================================
+[RULE 9] Signatures & agent attestation
+=======================================================
+Every form requires signatures before it can be bound. Always prepare:
+  Applicant signature block → obtain wet or electronic signature + date + printed name
+  Agent signature block → agent must sign, date, and print name
+  Agent attestation questions (typically two questions):
+    a) Are you personally familiar with this applicant's operations? → Yes or No
+    b) Did your office control this risk in the past year? → Yes or No
+  Both must be answered before submission.
+  Binding deadline note: submit bind request at least 2 full working days before the policy effective date.
+
+=======================================================
+[CHECKLIST] Universal pre-submission quality checklist
+=======================================================
+Run every item before submitting. Stop if any item cannot be checked.
+□ Agency header populated: agency name, agent name, agent phone/email
+□ Proposed effective date is a real date — not a placeholder or test value
+□ All applicant identity fields complete (entity type checked, FEIN present)
+□ At least one physical location with address AND security/theft barrier selection
+□ Prior carrier field is a real carrier name (not placeholder)
+□ Loss history: either claims listed OR "no prior losses" confirmed
+□ Cancelled/declined Yes/No question answered
+□ Every Yes/No question throughout the entire form answered
+□ Employee roster: all persons listed with all columns filled
+□ All applicable revenue/receipt fields populated
+□ Every percentage table totals exactly 100%
+□ All N/A checkboxes used correctly (section skipped when N/A checked)
+□ Coverage limits section fully populated with real dollar amounts
+□ Agent attestation questions answered
+□ Applicant and agent signature blocks prepared
+□ All required supplemental forms identified and attached
+□ Zero placeholder text anywhere in the document
+□ All FLAGs reviewed and resolved or escalated before sending"""
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # DATABASE
 # ─────────────────────────────────────────────────────────────────────────────
 def get_db():
@@ -199,6 +361,25 @@ def init_db():
                 created_at  TEXT NOT NULL
             )""")
 
+        # settings: key-value store for editable config (universal prompt, etc.)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key        TEXT PRIMARY KEY,
+                value      TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )""")
+
+        # saved_prompts: named, reusable agent instruction templates
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS saved_prompts (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                name         TEXT NOT NULL,
+                text         TEXT NOT NULL,
+                category     TEXT DEFAULT 'agent',
+                created_at   TEXT NOT NULL,
+                last_used_at TEXT
+            )""")
+
         db.commit()
     logger.info("Database ready")
 
@@ -258,6 +439,58 @@ def get_pull_log():
     with get_db() as db:
         rows = db.execute("SELECT * FROM pull_log").fetchall()
         return {r["source"]: dict(r) for r in rows}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SETTINGS HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+def get_setting(key, default=""):
+    with get_db() as db:
+        row = db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else default
+
+def set_setting(key, value):
+    with get_db() as db:
+        db.execute("""INSERT INTO settings(key,value,updated_at) VALUES(?,?,?)
+                      ON CONFLICT(key) DO UPDATE SET
+                        value=excluded.value, updated_at=excluded.updated_at""",
+                   (key, value, datetime.now().isoformat()))
+        db.commit()
+
+def seed_defaults():
+    """Seed default settings on first run (never overwrites existing values)."""
+    if not get_setting("universal_prompt"):
+        set_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SAVED PROMPTS HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+def list_saved_prompts_db():
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT * FROM saved_prompts ORDER BY created_at DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+def create_saved_prompt_db(name, text, category="agent"):
+    with get_db() as db:
+        cur = db.execute(
+            "INSERT INTO saved_prompts (name,text,category,created_at) VALUES (?,?,?,?)",
+            (name, text, category, datetime.now().isoformat())
+        )
+        db.commit()
+        return cur.lastrowid
+
+def delete_saved_prompt_db(pid):
+    with get_db() as db:
+        db.execute("DELETE FROM saved_prompts WHERE id=?", (pid,))
+        db.commit()
+
+def touch_saved_prompt_db(pid):
+    with get_db() as db:
+        db.execute("UPDATE saved_prompts SET last_used_at=? WHERE id=?",
+                   (datetime.now().isoformat(), pid))
+        db.commit()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -903,12 +1136,13 @@ def map_fields_with_ai(form_data, pdf_fields, insurer_name,
                         insurer_prompt="", agent_instructions="", strict_mode=False):
     client = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
 
-    # Build system prompt
-    system_parts = [
-        "You are an expert insurance form assistant with deep knowledge of insurance applications.",
-        "Map applicant data to PDF form fields with high accuracy.",
-        "Return valid JSON only — no markdown, no explanation outside the JSON.",
-    ]
+    # ── Layer 1: Universal Prompt (editable in UI, applies to every fill) ─────
+    universal = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
+    system_parts = [universal.strip()]
+    # Always append the JSON-output mandate
+    system_parts.append("Return valid JSON only — no markdown, no explanation outside the JSON.")
+
+    # ── Layer 2: Company-specific insurer context ─────────────────────────────
     if insurer_prompt and insurer_prompt.strip():
         system_parts.append(f"\nINSURER-SPECIFIC CONTEXT for {insurer_name}:\n{insurer_prompt.strip()}")
     if agent_instructions and agent_instructions.strip():
@@ -1318,6 +1552,61 @@ def api_fill():
                     "insurers": insurer_ids, "strict_mode": strict_mode}), 202
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# SETTINGS API  (universal prompt, editable in UI)
+# ─────────────────────────────────────────────────────────────────────────────
+@app.route("/api/settings/universal-prompt", methods=["GET"])
+def api_get_universal_prompt():
+    return jsonify({"text": get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)})
+
+@app.route("/api/settings/universal-prompt", methods=["POST"])
+def api_save_universal_prompt():
+    data = request.get_json() or {}
+    text = data.get("text", "").strip()
+    if not text:
+        return jsonify({"error": "text is required"}), 400
+    set_setting("universal_prompt", text)
+    logger.info("Universal prompt updated")
+    return jsonify({"ok": True})
+
+@app.route("/api/settings/universal-prompt/reset", methods=["POST"])
+def api_reset_universal_prompt():
+    set_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
+    return jsonify({"ok": True, "text": DEFAULT_UNIVERSAL_PROMPT})
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# SAVED PROMPTS API  (named, reusable agent instruction templates)
+# ─────────────────────────────────────────────────────────────────────────────
+@app.route("/api/saved-prompts", methods=["GET"])
+def api_list_saved_prompts():
+    return jsonify(list_saved_prompts_db())
+
+@app.route("/api/saved-prompts", methods=["POST"])
+def api_create_saved_prompt():
+    data = request.get_json() or {}
+    name     = (data.get("name") or "").strip()
+    text     = (data.get("text") or "").strip()
+    category = (data.get("category") or "agent").strip()
+    if not name or not text:
+        return jsonify({"error": "name and text are required"}), 400
+    pid = create_saved_prompt_db(name, text, category)
+    return jsonify({"id": pid, "ok": True}), 201
+
+@app.route("/api/saved-prompts/<int:pid>", methods=["DELETE"])
+def api_delete_saved_prompt(pid):
+    delete_saved_prompt_db(pid)
+    return jsonify({"ok": True})
+
+@app.route("/api/saved-prompts/<int:pid>/use", methods=["POST"])
+def api_use_saved_prompt(pid):
+    touch_saved_prompt_db(pid)
+    row = next((p for p in list_saved_prompts_db() if p["id"] == pid), None)
+    if not row:
+        return jsonify({"error": "not found"}), 404
+    return jsonify({"text": row["text"]})
+
+
 @app.route("/api/download/<int:sub_id>/<ins_id>", methods=["GET"])
 def api_download(sub_id, ins_id):
     path = FILLED_DIR / str(sub_id) / f"{ins_id}.pdf"
@@ -1598,6 +1887,7 @@ if __name__ == "__main__":
     UPLOAD_FOLDER.mkdir(exist_ok=True)
     INTAKE_FOLDER.mkdir(exist_ok=True)
     init_db()
+    seed_defaults()
 
     enabled = get_enabled_insurers()
     forms   = load_forms()
