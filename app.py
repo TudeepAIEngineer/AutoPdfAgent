@@ -462,6 +462,40 @@ def seed_defaults():
     if not get_setting("universal_prompt"):
         set_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
 
+
+def compile_universal_prompt(full_text: str) -> str:
+    """
+    One-time API call: compress the full universal prompt (~1800 tokens) into a
+    compact directive set (~300 tokens) for use on every fill call.
+    Stores the result in settings["universal_prompt_compiled"].
+    Returns the compiled text.
+    """
+    client = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
+    response = client.chat.completions.create(
+        model=CONFIG["OPENAI_MODEL"],
+        temperature=0,
+        messages=[{
+            "role": "system",
+            "content": (
+                "You are a prompt engineer. Convert the insurance form-filling quality rules "
+                "below into the most compact directive set possible for use as AI context in a "
+                "JSON PDF field-mapping task. "
+                "Rules: preserve every distinct rule; remove all verbose examples, headings, "
+                "and redundant text; output as a numbered list of short directives. "
+                "Target: under 350 tokens total output. "
+                "Start directly with '1.' — no preamble."
+            )
+        }, {
+            "role": "user",
+            "content": full_text
+        }]
+    )
+    compiled = response.choices[0].message.content.strip()
+    set_setting("universal_prompt_compiled", compiled)
+    set_setting("universal_prompt_compiled_at", datetime.now().isoformat())
+    logger.info(f"Universal prompt compiled: {len(compiled.split())} words")
+    return compiled
+
 # ─────────────────────────────────────────────────────────────────────────────
 # SAVED PROMPTS HELPERS
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1148,14 +1182,18 @@ def map_fields_with_ai(form_data, pdf_fields, insurer_name,
         f"Do NOT write 'FLAG: MISSING DATA' — that notation is for human agents; here we use the JSON flags."
     ]
 
-    # ── Layer 1: Universal quality rules (editable in UI) ────────────────────
-    # These govern HOW fields should be filled; the JSON format above takes precedence.
-    universal = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
-    if universal.strip():
+    # ── Layer 1: Universal quality rules ─────────────────────────────────────
+    # Use the compiled (token-efficient) version if available; fall back to full text.
+    # The compiled version is ~300 tokens vs ~1800 for the full prompt.
+    compiled   = get_setting("universal_prompt_compiled", "")
+    if compiled.strip():
+        quality_rules = compiled.strip()
+    else:
+        quality_rules = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT).strip()
+    if quality_rules:
         system_parts.append(
-            "DOMAIN KNOWLEDGE & QUALITY RULES — apply these when deciding what value "
-            "to put in each field (the JSON format above always takes precedence over "
-            "any notation referenced in these rules):\n\n" + universal.strip()
+            "QUALITY RULES (apply when deciding field values; "
+            "JSON format always takes precedence):\n" + quality_rules
         )
 
     # ── Layer 2: Company-specific insurer context ─────────────────────────────
@@ -1582,13 +1620,46 @@ def api_save_universal_prompt():
     if not text:
         return jsonify({"error": "text is required"}), 400
     set_setting("universal_prompt", text)
-    logger.info("Universal prompt updated")
-    return jsonify({"ok": True})
+    # Mark compiled version as stale so UI shows "Compile" button
+    set_setting("universal_prompt_stale", "1")
+    logger.info("Universal prompt updated — compiled version is now stale")
+    return jsonify({"ok": True, "stale": True})
 
 @app.route("/api/settings/universal-prompt/reset", methods=["POST"])
 def api_reset_universal_prompt():
     set_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
+    set_setting("universal_prompt_stale", "1")
     return jsonify({"ok": True, "text": DEFAULT_UNIVERSAL_PROMPT})
+
+@app.route("/api/settings/universal-prompt/compile", methods=["POST"])
+def api_compile_universal_prompt():
+    """Compress the full universal prompt into a short directive set (one API call)."""
+    full_text = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
+    if not full_text.strip():
+        return jsonify({"error": "No universal prompt to compile"}), 400
+    try:
+        compiled = compile_universal_prompt(full_text)
+        set_setting("universal_prompt_stale", "0")
+        compiled_at = get_setting("universal_prompt_compiled_at", "")
+        return jsonify({
+            "ok":          True,
+            "compiled":    compiled,
+            "compiled_at": compiled_at,
+            "tokens_saved_estimate": max(0, len(full_text.split()) - len(compiled.split())),
+        })
+    except Exception as e:
+        logger.error(f"Compile error: {e}")
+        return jsonify({"error": str(e)}), 500
+
+@app.route("/api/settings/universal-prompt/status", methods=["GET"])
+def api_universal_prompt_status():
+    """Returns current compiled version + staleness flag for the UI."""
+    return jsonify({
+        "compiled":    get_setting("universal_prompt_compiled", ""),
+        "compiled_at": get_setting("universal_prompt_compiled_at", ""),
+        "stale":       get_setting("universal_prompt_stale", "1") == "1",
+        "has_compiled": bool(get_setting("universal_prompt_compiled", "")),
+    })
 
 @app.route("/api/debug/fill", methods=["POST"])
 def api_debug_fill():

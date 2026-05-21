@@ -504,14 +504,24 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
       <div>
         <div style="font-size:.88rem;font-weight:700">🌐 Universal Prompt</div>
-        <div style="font-size:.74rem;color:var(--gray3);margin-top:2px">Applied automatically to every fill, every carrier. Agents never need to copy-paste this.</div>
+        <div style="font-size:.74rem;color:var(--gray3);margin-top:2px">Applied automatically to every fill. Edit freely — hit <strong>Compile</strong> once to shrink it to ~300 tokens for every future API call.</div>
       </div>
       <div style="display:flex;gap:6px">
-        <button class="btn btn-outline btn-sm" onclick="resetUniversalPrompt()">↺ Reset Default</button>
+        <button class="btn btn-outline btn-sm" onclick="resetUniversalPrompt()">↺ Reset</button>
         <button class="btn btn-primary btn-sm" onclick="saveUniversalPrompt()">💾 Save</button>
+        <button class="btn btn-sm" id="compile-btn" onclick="compileUniversalPrompt()" style="background:var(--purple);color:#fff;border:none;cursor:pointer">⚡ Compile</button>
       </div>
     </div>
-    <textarea id="universal-prompt-ta" style="width:100%;height:340px;font-size:.77rem;font-family:monospace;border:1.5px solid var(--gray2);border-radius:8px;padding:12px;resize:vertical;line-height:1.65;color:var(--gray5)" placeholder="Loading…"></textarea>
+
+    <!-- Compiled status bar -->
+    <div id="compile-status-bar" style="display:none;margin-bottom:10px;padding:9px 13px;border-radius:8px;font-size:.76rem;display:flex;align-items:center;gap:10px">
+      <span id="compile-status-icon"></span>
+      <span id="compile-status-text" style="flex:1"></span>
+      <button id="compile-preview-btn" style="font-size:.71rem;padding:3px 8px;border-radius:5px;border:1px solid currentColor;background:none;cursor:pointer;opacity:.7" onclick="toggleCompiledPreview()">Show compiled</button>
+    </div>
+    <div id="compiled-preview" style="display:none;background:var(--gray1);border-radius:8px;padding:11px 13px;font-size:.74rem;font-family:monospace;white-space:pre-wrap;color:var(--gray4);max-height:200px;overflow:auto;margin-bottom:10px;border:1px solid var(--gray2)"></div>
+
+    <textarea id="universal-prompt-ta" style="width:100%;height:300px;font-size:.77rem;font-family:monospace;border:1.5px solid var(--gray2);border-radius:8px;padding:12px;resize:vertical;line-height:1.65;color:var(--gray5)" placeholder="Loading…"></textarea>
     <div id="universal-save-status" style="font-size:.73rem;color:var(--green);margin-top:5px;height:16px"></div>
   </div>
 
@@ -1340,10 +1350,48 @@ async function loadUniversalPrompt() {
   const ta = document.getElementById('universal-prompt-ta');
   if (!ta) return;
   ta.value = 'Loading…';
-  try {
-    const r = await fetch('/api/settings/universal-prompt').then(r => r.json());
-    ta.value = r.text || '';
-  } catch(e) { ta.value = ''; }
+  const [promptR, statusR] = await Promise.all([
+    fetch('/api/settings/universal-prompt').then(r => r.json()).catch(() => ({})),
+    fetch('/api/settings/universal-prompt/status').then(r => r.json()).catch(() => ({})),
+  ]);
+  ta.value = promptR.text || '';
+  renderCompileStatus(statusR);
+}
+
+function renderCompileStatus(s) {
+  const bar = document.getElementById('compile-status-bar');
+  if (!bar) return;
+  bar.style.display = 'flex';
+  const icon = document.getElementById('compile-status-icon');
+  const text = document.getElementById('compile-status-text');
+  const btn  = document.getElementById('compile-btn');
+  if (!s.has_compiled) {
+    bar.style.background = 'var(--amber-lt)'; bar.style.color = 'var(--amber)';
+    icon.textContent = '⚠️';
+    text.textContent = 'Not compiled — every fill sends the full prompt (~1800 tokens). Hit ⚡ Compile to cut it to ~300 tokens.';
+    btn.style.background = 'var(--amber)';
+  } else if (s.stale) {
+    bar.style.background = 'var(--yellow-lt)'; bar.style.color = 'var(--amber)';
+    icon.textContent = '🔄';
+    text.textContent = 'Prompt changed since last compile — re-compile to update the token-efficient version.';
+    btn.style.background = 'var(--amber)';
+  } else {
+    bar.style.background = 'var(--green-lt)'; bar.style.color = 'var(--green)';
+    icon.textContent = '✅';
+    const when = s.compiled_at ? ' · compiled ' + timeAgo(s.compiled_at) : '';
+    text.textContent = 'Using compiled version (~300 tokens per fill)' + when + '.';
+    btn.style.background = 'var(--green)';
+  }
+  // Populate preview
+  if (s.compiled) document.getElementById('compiled-preview').textContent = s.compiled;
+}
+
+function toggleCompiledPreview() {
+  const el  = document.getElementById('compiled-preview');
+  const btn = document.getElementById('compile-preview-btn');
+  const vis = el.style.display !== 'none';
+  el.style.display  = vis ? 'none' : 'block';
+  btn.textContent   = vis ? 'Show compiled' : 'Hide compiled';
 }
 
 async function saveUniversalPrompt() {
@@ -1357,16 +1405,42 @@ async function saveUniversalPrompt() {
     body: JSON.stringify({text})
   }).then(r => r.json()).catch(() => ({error:'Network error'}));
   if (r.error) { stat.textContent = '❌ ' + r.error; stat.style.color='var(--red)'; return; }
-  stat.textContent = '✅ Saved — applies to all future fills';
+  stat.textContent = '✅ Saved — hit ⚡ Compile to update the token-efficient version';
+  stat.style.color = 'var(--amber)';
+  setTimeout(() => { stat.textContent = ''; }, 5000);
+  // Refresh status bar
+  const s = await fetch('/api/settings/universal-prompt/status').then(r => r.json()).catch(() => ({}));
+  renderCompileStatus(s);
+}
+
+async function compileUniversalPrompt() {
+  const btn  = document.getElementById('compile-btn');
+  const stat = document.getElementById('universal-save-status');
+  btn.disabled = true; btn.textContent = '⏳ Compiling…';
+  stat.textContent = 'Calling OpenAI to compress prompt (one-time cost)…';
+  stat.style.color = 'var(--gray3)';
+  const r = await fetch('/api/settings/universal-prompt/compile', {method:'POST'})
+    .then(r => r.json()).catch(e => ({error: String(e)}));
+  btn.disabled = false; btn.textContent = '⚡ Compile';
+  if (r.error) {
+    stat.textContent = '❌ ' + r.error; stat.style.color = 'var(--red)'; return;
+  }
+  const saved = r.tokens_saved_estimate;
+  stat.textContent = `✅ Compiled! Saving ~${saved} tokens per fill call.`;
   stat.style.color = 'var(--green)';
-  setTimeout(() => { stat.textContent = ''; }, 4000);
+  setTimeout(() => { stat.textContent = ''; }, 5000);
+  document.getElementById('compiled-preview').textContent = r.compiled || '';
+  const s = await fetch('/api/settings/universal-prompt/status').then(r => r.json()).catch(() => ({}));
+  renderCompileStatus(s);
 }
 
 async function resetUniversalPrompt() {
   if (!confirm('Reset to the built-in default universal prompt? Your edits will be lost.')) return;
   const r = await fetch('/api/settings/universal-prompt/reset', {method:'POST'}).then(r => r.json());
   document.getElementById('universal-prompt-ta').value = r.text || '';
-  toast('Universal prompt reset to default', 'info');
+  const s = await fetch('/api/settings/universal-prompt/status').then(r => r.json()).catch(() => ({}));
+  renderCompileStatus(s);
+  toast('Universal prompt reset — re-compile to update token-efficient version', 'info');
 }
 
 // ── SAVED PROMPTS ─────────────────────────────────────────────
