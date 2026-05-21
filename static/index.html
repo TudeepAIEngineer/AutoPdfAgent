@@ -1064,7 +1064,7 @@ function renderReportForInsurer(insId){
     <div class="result-stat"><div class="rs-num" style="color:var(--green)">${filledList.length}</div><div class="rs-lbl">Filled</div></div>
     <div class="result-stat"><div class="rs-num" style="color:var(--red)">${missingList.length+missing.length}</div><div class="rs-lbl">Missing</div></div>
     <div class="result-stat"><div class="rs-num" style="color:var(--amber)">${conflicts.length}</div><div class="rs-lbl">Conflicts</div></div>
-    <div class="result-stat"><div class="rs-num ${avgConf>=0.8?'':'avgConf<0.6?\"\":\"\""}" style="color:${avgConf>=0.8?'var(--green)':avgConf>=0.6?'var(--amber)':'var(--red)'}">${Math.round(avgConf*100)}%</div><div class="rs-lbl">Avg Confidence</div></div>
+    <div class="result-stat"><div class="rs-num" style="color:${avgConf>=0.8?'var(--green)':avgConf>=0.6?'var(--amber)':'var(--red)'}">${Math.round(avgConf*100)}%</div><div class="rs-lbl">Avg Confidence</div></div>
   </div>`;
 
   // Confidence distribution bar
