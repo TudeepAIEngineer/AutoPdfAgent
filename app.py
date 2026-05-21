@@ -1136,11 +1136,27 @@ def map_fields_with_ai(form_data, pdf_fields, insurer_name,
                         insurer_prompt="", agent_instructions="", strict_mode=False):
     client = OpenAI(api_key=CONFIG["OPENAI_API_KEY"])
 
-    # ── Layer 1: Universal Prompt (editable in UI, applies to every fill) ─────
+    # ── Layer 0: Technical role — ALWAYS FIRST, never overridden ─────────────
+    # This must come before any other instructions so the model understands
+    # its primary task is to produce a structured JSON mapping.
+    system_parts = [
+        f"You are an expert commercial insurance form-completion agent. "
+        f"Your current task is to map applicant data to the exact PDF AcroForm field names "
+        f"for the {insurer_name} form and return a single structured JSON object. "
+        f"You MUST return valid JSON only — no markdown fences, no prose outside the JSON. "
+        f"IMPORTANT: When data is missing, use value=\"MISSING_INFORMATION\" and is_missing=true in the JSON. "
+        f"Do NOT write 'FLAG: MISSING DATA' — that notation is for human agents; here we use the JSON flags."
+    ]
+
+    # ── Layer 1: Universal quality rules (editable in UI) ────────────────────
+    # These govern HOW fields should be filled; the JSON format above takes precedence.
     universal = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
-    system_parts = [universal.strip()]
-    # Always append the JSON-output mandate
-    system_parts.append("Return valid JSON only — no markdown, no explanation outside the JSON.")
+    if universal.strip():
+        system_parts.append(
+            "DOMAIN KNOWLEDGE & QUALITY RULES — apply these when deciding what value "
+            "to put in each field (the JSON format above always takes precedence over "
+            "any notation referenced in these rules):\n\n" + universal.strip()
+        )
 
     # ── Layer 2: Company-specific insurer context ─────────────────────────────
     if insurer_prompt and insurer_prompt.strip():
@@ -1573,6 +1589,62 @@ def api_save_universal_prompt():
 def api_reset_universal_prompt():
     set_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
     return jsonify({"ok": True, "text": DEFAULT_UNIVERSAL_PROMPT})
+
+@app.route("/api/debug/fill", methods=["POST"])
+def api_debug_fill():
+    """
+    Dry-run fill: calls OpenAI and returns the raw AI response + field match stats
+    without writing any files. Useful for diagnosing why fields aren't being filled.
+    POST body: { "sub_id": 1, "ins_id": "amwins" }
+    """
+    data   = request.get_json() or {}
+    sub_id = data.get("sub_id")
+    ins_id = data.get("ins_id")
+    if not sub_id or not ins_id:
+        return jsonify({"error": "sub_id and ins_id required"}), 400
+    sub = get_submission(sub_id)
+    if not sub:
+        return jsonify({"error": "submission not found"}), 404
+    ins = next((i for i in load_insurers() if i["id"] == ins_id), None)
+    if not ins:
+        return jsonify({"error": "insurer not found"}), 404
+
+    form_data  = get_form_data(sub)
+    pdf_fields = get_pdf_fields(ins["pdf"])
+    result     = map_fields_with_ai(
+        form_data, pdf_fields, ins["name"],
+        ins.get("prompt", ""),
+        sub.get("agent_instructions", ""),
+        bool(sub.get("strict_mode"))
+    )
+
+    fields_dict  = result.get("fields", {})
+    flat_mapping = {
+        fname: fdata["value"]
+        for fname, fdata in fields_dict.items()
+        if not fdata.get("is_missing") and fdata.get("value") not in ("", "MISSING_INFORMATION", None)
+    }
+
+    # Check how many flat_mapping keys actually exist in the PDF
+    from pypdf import PdfReader
+    reader        = PdfReader(ins["pdf"])
+    pdf_acrofields = set((reader.get_fields() or {}).keys())
+    matched   = {k: v for k, v in flat_mapping.items() if k in pdf_acrofields}
+    unmatched = {k: v for k, v in flat_mapping.items() if k not in pdf_acrofields}
+
+    return jsonify({
+        "pdf_field_count":     len(pdf_fields),
+        "ai_fields_returned":  len(fields_dict),
+        "flat_mapping_count":  len(flat_mapping),
+        "pdf_matched_count":   len(matched),
+        "unmatched_count":     len(unmatched),
+        "form_data_keys":      list(form_data.keys()),
+        "pdf_fields_sample":   pdf_fields[:30],
+        "matched_sample":      dict(list(matched.items())[:20]),
+        "unmatched_sample":    dict(list(unmatched.items())[:20]),
+        "missing_fields":      result.get("missing_fields", [])[:20],
+        "conflicts":           result.get("conflicts", []),
+    })
 
 
 # ─────────────────────────────────────────────────────────────────────────────
