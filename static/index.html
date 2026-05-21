@@ -503,8 +503,17 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
   <div class="card-box" style="margin-bottom:18px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
       <div>
-        <div style="font-size:.88rem;font-weight:700">🌐 Universal Prompt</div>
-        <div style="font-size:.74rem;color:var(--gray3);margin-top:2px">Applied automatically to every fill. Edit freely — hit <strong>Compile</strong> once to shrink it to ~300 tokens for every future API call.</div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="font-size:.88rem;font-weight:700">🌐 Universal Prompt</div>
+          <!-- ON/OFF toggle -->
+          <div style="display:flex;align-items:center;gap:6px">
+            <button id="up-toggle" onclick="toggleUniversalPrompt()" style="width:46px;height:24px;border-radius:12px;border:none;cursor:pointer;position:relative;transition:background .2s;flex-shrink:0">
+              <span id="up-toggle-knob" style="position:absolute;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 4px rgba(0,0,0,.25)"></span>
+            </button>
+            <span id="up-toggle-label" style="font-size:.72rem;font-weight:700"></span>
+          </div>
+        </div>
+        <div style="font-size:.74rem;color:var(--gray3);margin-top:2px">Toggle OFF to skip this layer entirely and save tokens while you work on the prompt.</div>
       </div>
       <div style="display:flex;gap:6px">
         <button class="btn btn-outline btn-sm" onclick="resetUniversalPrompt()">↺ Reset</button>
@@ -1361,6 +1370,29 @@ async function loadUniversalPrompt() {
 function renderCompileStatus(s) {
   const bar = document.getElementById('compile-status-bar');
   if (!bar) return;
+
+  // Render ON/OFF toggle
+  const toggle = document.getElementById('up-toggle');
+  const knob   = document.getElementById('up-toggle-knob');
+  const label  = document.getElementById('up-toggle-label');
+  if (toggle) {
+    const on = s.enabled !== false;
+    toggle.style.background = on ? 'var(--green)' : 'var(--gray3)';
+    knob.style.left = on ? '25px' : '3px';
+    label.textContent = on ? 'ON' : 'OFF';
+    label.style.color = on ? 'var(--green)' : 'var(--gray3)';
+  }
+
+  // Status bar — hidden when disabled
+  if (s.enabled === false) {
+    bar.style.display = 'flex';
+    bar.style.background = 'var(--gray1)'; bar.style.color = 'var(--gray3)';
+    document.getElementById('compile-status-icon').textContent = '⏸️';
+    document.getElementById('compile-status-text').textContent = 'Universal prompt is OFF — not sent on any fill. Toggle ON when ready.';
+    document.getElementById('compile-preview-btn').style.display = 'none';
+    return;
+  }
+  document.getElementById('compile-preview-btn').style.display = '';
   bar.style.display = 'flex';
   const icon = document.getElementById('compile-status-icon');
   const text = document.getElementById('compile-status-text');
@@ -1382,8 +1414,15 @@ function renderCompileStatus(s) {
     text.textContent = 'Using compiled version (~300 tokens per fill)' + when + '.';
     btn.style.background = 'var(--green)';
   }
-  // Populate preview
   if (s.compiled) document.getElementById('compiled-preview').textContent = s.compiled;
+}
+
+async function toggleUniversalPrompt() {
+  const r = await fetch('/api/settings/universal-prompt/toggle', {method:'POST'})
+    .then(r => r.json()).catch(() => ({}));
+  const s = await fetch('/api/settings/universal-prompt/status').then(r => r.json()).catch(() => ({}));
+  renderCompileStatus(s);
+  toast(r.enabled ? 'Universal prompt ON — added to every fill' : 'Universal prompt OFF — zero extra tokens per fill', r.enabled ? 'success' : 'info');
 }
 
 function toggleCompiledPreview() {

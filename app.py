@@ -1190,16 +1190,17 @@ def map_fields_with_ai(form_data, pdf_fields, insurer_name,
     # ── Layer 1: Universal quality rules ─────────────────────────────────────
     # Use the compiled (token-efficient) version if available; fall back to full text.
     # The compiled version is ~300 tokens vs ~1800 for the full prompt.
-    compiled   = get_setting("universal_prompt_compiled", "")
-    if compiled.strip():
-        quality_rules = compiled.strip()
-    else:
-        quality_rules = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT).strip()
-    if quality_rules:
-        system_parts.append(
-            "QUALITY RULES (apply when deciding field values; "
-            "JSON format always takes precedence):\n" + quality_rules
-        )
+    if get_setting("universal_prompt_enabled", "1") == "1":
+        compiled   = get_setting("universal_prompt_compiled", "")
+        if compiled.strip():
+            quality_rules = compiled.strip()
+        else:
+            quality_rules = get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT).strip()
+        if quality_rules:
+            system_parts.append(
+                "QUALITY RULES (apply when deciding field values; "
+                "JSON format always takes precedence):\n" + quality_rules
+            )
 
     # ── Layer 2: Company-specific insurer context ─────────────────────────────
     if insurer_prompt and insurer_prompt.strip():
@@ -1693,13 +1694,22 @@ def api_compile_universal_prompt():
 
 @app.route("/api/settings/universal-prompt/status", methods=["GET"])
 def api_universal_prompt_status():
-    """Returns current compiled version + staleness flag for the UI."""
+    """Returns current compiled version + staleness + enabled flag for the UI."""
     return jsonify({
         "compiled":    get_setting("universal_prompt_compiled", ""),
         "compiled_at": get_setting("universal_prompt_compiled_at", ""),
         "stale":       get_setting("universal_prompt_stale", "1") == "1",
         "has_compiled": bool(get_setting("universal_prompt_compiled", "")),
+        "enabled":     get_setting("universal_prompt_enabled", "1") == "1",
     })
+
+@app.route("/api/settings/universal-prompt/toggle", methods=["POST"])
+def api_toggle_universal_prompt():
+    current = get_setting("universal_prompt_enabled", "1")
+    new_val = "0" if current == "1" else "1"
+    set_setting("universal_prompt_enabled", new_val)
+    logger.info(f"Universal prompt {'enabled' if new_val=='1' else 'DISABLED'}")
+    return jsonify({"enabled": new_val == "1"})
 
 @app.route("/api/debug/fill", methods=["POST"])
 def api_debug_fill():
