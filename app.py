@@ -36,6 +36,11 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore")
 
+# Load local .env — always look next to THIS script file, regardless of the
+# working directory the user launches from.  Cloud env vars still take precedence.
+from dotenv import load_dotenv
+load_dotenv(Path(__file__).parent / ".env", override=False)
+
 import requests as http_requests
 from flask import Flask, jsonify, request, send_from_directory, send_file
 from openai import OpenAI
@@ -82,7 +87,7 @@ CONFIG = {
     "FORMS_FILE":             os.getenv("FORMS_FILE",       "forms.json"),
     "DB_PATH":                os.getenv("DB_PATH",          "submissions.db"),
     "FILLED_DIR":             os.getenv("FILLED_DIR",       "filled"),
-    "PORT":                   int(os.getenv("PORT",         "5000")),
+    "PORT":                   int(os.getenv("PORT") or "0"),  # 0 = auto-find free port
     # JotForm
     "JOTFORM_API_KEY":        os.getenv("JOTFORM_API_KEY",  ""),
     # Agency Zoom
@@ -1609,6 +1614,41 @@ def api_fill():
 # ─────────────────────────────────────────────────────────────────────────────
 # SETTINGS API  (universal prompt, editable in UI)
 # ─────────────────────────────────────────────────────────────────────────────
+@app.route("/api/debug/config", methods=["GET"])
+def api_debug_config():
+    """
+    Shows exactly what values are loaded — keys masked, presence shown.
+    Visit http://localhost:5000/api/debug/config to diagnose .env issues.
+    """
+    def mask(val, placeholder):
+        if not val or val == placeholder:
+            return "❌ NOT SET"
+        return "✅ " + val[:4] + "…" + val[-3:] if len(val) > 10 else "✅ SET"
+
+    env_file = Path(__file__).parent / ".env"
+    return jsonify({
+        ".env_file_exists":  env_file.exists(),
+        ".env_file_path":    str(env_file),
+        "OPENAI_API_KEY":    mask(CONFIG["OPENAI_API_KEY"],  "YOUR_OPENAI_API_KEY"),
+        "OPENAI_MODEL":      CONFIG["OPENAI_MODEL"],
+        "SMTP_USER":         mask(CONFIG["SMTP_USER"],       "YOUR_GMAIL@gmail.com"),
+        "SMTP_PASSWORD":     mask(CONFIG["SMTP_PASSWORD"],   "YOUR_APP_PASSWORD"),
+        "SMTP_HOST":         CONFIG["SMTP_HOST"],
+        "SMTP_PORT":         CONFIG["SMTP_PORT"],
+        "RECIPIENT_EMAIL":   CONFIG["RECIPIENT_EMAIL"],
+        "JOTFORM_API_KEY":   mask(CONFIG["JOTFORM_API_KEY"], ""),
+        "AZ_API_KEY":        mask(CONFIG["AZ_API_KEY"],      ""),
+        "AZ_API_SECRET":     mask(CONFIG["AZ_API_SECRET"],   ""),
+        "AZ_API_BASE":       CONFIG["AZ_API_BASE"],
+        "GOOGLE_CREDENTIALS_FILE": CONFIG["GOOGLE_CREDENTIALS_FILE"],
+        "google_creds_exists": Path(CONFIG["GOOGLE_CREDENTIALS_FILE"]).exists(),
+        "DATA_DIR":          CONFIG["DATA_DIR"] or "(default — same folder as app.py)",
+        "DB_PATH":           CONFIG["DB_PATH"],
+        "POLL_INTERVAL":     CONFIG["POLL_INTERVAL"],
+        "PORT":              CONFIG["PORT"],
+    })
+
+
 @app.route("/api/settings/universal-prompt", methods=["GET"])
 def api_get_universal_prompt():
     return jsonify({"text": get_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)})
@@ -2022,22 +2062,45 @@ def dashboard():
     return send_from_directory("static", "index.html")
 
 
+@app.route("/favicon.ico", methods=["GET"])
+def favicon():
+    return send_from_directory("static", "favicon.ico")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # ENTRY POINT
 # ─────────────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    FILLED_DIR.mkdir(exist_ok=True)
-    UPLOAD_FOLDER.mkdir(exist_ok=True)
-    INTAKE_FOLDER.mkdir(exist_ok=True)
+    FILLED_DIR.mkdir(parents=True, exist_ok=True)
+    UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+    INTAKE_FOLDER.mkdir(parents=True, exist_ok=True)
     init_db()
     seed_defaults()
 
     enabled = get_enabled_insurers()
     forms   = load_forms()
 
+    # Auto-find a free port if PORT is 0 or the configured port is busy
+    import socket
+    def find_free_port(preferred=0):
+        if preferred:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    s.bind(("", preferred))
+                    return preferred
+            except OSError:
+                pass  # preferred port is busy, fall through to auto-assign
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("", 0))
+            return s.getsockname()[1]
+
+    port = find_free_port(CONFIG["PORT"])
+    CONFIG["PORT"] = port
+
     logger.info("=" * 60)
     logger.info("Multi-Source Insurance Auto-Fill System")
-    logger.info(f"   Dashboard:      http://localhost:{CONFIG['PORT']}/")
+    logger.info(f"   Dashboard:      http://localhost:{port}/")
     logger.info(f"   Insurers:       {[i['name'] for i in enabled]}")
     logger.info(f"   Sources:        {[f['name'] for f in forms]}")
     logger.info(f"   Auto-poll:      every {CONFIG['POLL_INTERVAL']}s")
@@ -2046,9 +2109,10 @@ if __name__ == "__main__":
     logger.info(f"   Google Forms:   {'OK' if Path(CONFIG['GOOGLE_CREDENTIALS_FILE']).exists() else 'credentials not found'}")
     logger.info(f"   Recipient:      {CONFIG['RECIPIENT_EMAIL']}")
     logger.info("=" * 60)
+    print(f"\n  ✅  Open in browser → http://localhost:{port}/\n")
 
     # Start background auto-poll scheduler
     t = threading.Thread(target=_scheduler_loop, daemon=True)
     t.start()
 
-    app.run(host="0.0.0.0", port=CONFIG["PORT"], debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False)

@@ -21,6 +21,8 @@ services:
         sync: false
       - key: RECIPIENT_EMAIL
         value: tudeep@modealerins.com
+      - key: DATA_DIR
+        value: /data
       - key: POLL_INTERVAL
         value: "300"
       - key: PORT

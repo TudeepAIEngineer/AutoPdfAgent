@@ -7,66 +7,11 @@
     "notes": "Amwins Garage Application — already mapped"
   },
   {
-    "id": "markel",
-    "name": "Markel",
-    "pdf": "pdfs/markel_template.pdf",
-    "enabled": false,
-    "notes": "Drop markel_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "progressive",
-    "name": "Progressive Commercial",
-    "pdf": "pdfs/progressive_template.pdf",
-    "enabled": false,
-    "notes": "Drop progressive_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "nationwide",
-    "name": "Nationwide",
-    "pdf": "pdfs/nationwide_template.pdf",
-    "enabled": false,
-    "notes": "Drop nationwide_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "zurich",
-    "name": "Zurich",
-    "pdf": "pdfs/zurich_template.pdf",
-    "enabled": false,
-    "notes": "Drop zurich_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "travelers",
-    "name": "Travelers",
-    "pdf": "pdfs/travelers_template.pdf",
-    "enabled": false,
-    "notes": "Drop travelers_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "cna",
-    "name": "CNA",
-    "pdf": "pdfs/cna_template.pdf",
-    "enabled": false,
-    "notes": "Drop cna_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "hartford",
-    "name": "The Hartford",
-    "pdf": "pdfs/hartford_template.pdf",
-    "enabled": false,
-    "notes": "Drop hartford_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "liberty",
-    "name": "Liberty Mutual",
-    "pdf": "pdfs/liberty_template.pdf",
-    "enabled": false,
-    "notes": "Drop liberty_template.pdf into the pdfs/ folder and set enabled: true"
-  },
-  {
-    "id": "employers",
-    "name": "Employers",
-    "pdf": "pdfs/employers_template.pdf",
-    "enabled": false,
-    "notes": "Drop employers_template.pdf into the pdfs/ folder and set enabled: true"
+    "id": "colony_garage_application",
+    "name": "Colony Garage Application",
+    "pdf": "pdfs/colony_garage_application_template.pdf",
+    "enabled": true,
+    "prompt": "",
+    "notes": "Added via dashboard"
   }
 ]
