@@ -138,6 +138,12 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 .strict-toggle::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 4px rgba(0,0,0,.2)}
 .strict-toggle.on{background:var(--amber)}
 .strict-toggle.on::after{transform:translateX(24px)}
+.up-panel-row{display:flex;align-items:center;gap:10px;padding:11px 13px;border:1.5px solid var(--gray2);border-radius:var(--radius);margin-bottom:12px;background:#fff;transition:border-color .2s,background .2s}
+.up-panel-row.active{border-color:var(--brand2);background:var(--brand-lt)}
+.up-panel-toggle{width:52px;height:28px;border-radius:99px;border:none;cursor:pointer;position:relative;transition:background .2s;background:var(--gray2)}
+.up-panel-toggle::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.up-panel-toggle.on{background:var(--brand2)}
+.up-panel-toggle.on::after{transform:translateX(24px)}
 
 /* DONE BANNER */
 #done-banner{display:none;background:var(--green-lt);border:1.5px solid var(--green);border-radius:var(--radius);padding:13px 15px;margin-bottom:12px}
@@ -939,6 +945,18 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
       </div>
     </div>
 
+    <!-- UNIVERSAL PROMPT TOGGLE (per-fill) -->
+    <div class="up-panel-row" id="up-panel-row">
+      <span style="font-size:1rem">📋</span>
+      <div style="flex:1">
+        <div style="font-size:.83rem;font-weight:700;color:var(--gray5)">Universal Prompt</div>
+        <div style="font-size:.72rem;color:var(--gray3);margin-top:1px" id="up-panel-desc">Quality rules applied to every fill — saves tokens when off</div>
+      </div>
+      <div style="flex-shrink:0">
+        <button class="up-panel-toggle" id="up-panel-toggle" onclick="toggleUpPanel()"></button>
+      </div>
+    </div>
+
     <!-- INSURER CHECKBOXES -->
     <div class="sec-lbl">Select Insurer PDFs to Fill</div>
     <div id="panel-ins-list"></div>
@@ -1063,6 +1081,7 @@ let editingInsId   = null;
 let overrideCtx    = null;   // {subId, insId, fieldName}
 let instrTimer     = null;
 let strictMode     = false;
+let upEnabled      = true;   // universal prompt enabled — synced with global setting
 let fillReportData = {};     // insId → results
 let saveLibrarySource = 'panel';  // 'panel' or 'manual'
 let currentUser    = null;   // logged-in user object
@@ -1117,6 +1136,7 @@ function onLoggedIn() {
   loadAuditLog();
   loadSavedPrompts();
   loadFileLibrary();
+  loadUpPanelState();
   setInterval(() => { loadSubmissions(true); loadStatus(); }, 30000);
   setInterval(loadAuditLog, 60000);
   // Poll pending user count if admin
@@ -1515,6 +1535,36 @@ function updateStrictUI(){
   desc.textContent=strictMode
     ?'AI will ONLY use explicitly provided data — missing fields flagged, never assumed'
     :'AI may use intelligent inference and formatting normalization';
+}
+
+// ── UNIVERSAL PROMPT PANEL TOGGLE ──────────────────────────────
+async function loadUpPanelState() {
+  try {
+    const s = await fetch('/api/settings/universal-prompt/status').then(r => r.json());
+    upEnabled = s.enabled !== false;
+  } catch(e) { upEnabled = true; }
+  updateUpPanelUI();
+}
+
+async function toggleUpPanel() {
+  try {
+    const r = await fetch('/api/settings/universal-prompt/toggle', {method:'POST'}).then(r => r.json());
+    upEnabled = r.enabled;
+  } catch(e) { upEnabled = !upEnabled; }
+  updateUpPanelUI();
+  toast(upEnabled ? '📋 Universal Prompt ON — quality rules active' : '⚡ Universal Prompt OFF — token-lean mode', upEnabled ? 'success' : 'warn');
+}
+
+function updateUpPanelUI() {
+  const btn  = document.getElementById('up-panel-toggle');
+  const row  = document.getElementById('up-panel-row');
+  const desc = document.getElementById('up-panel-desc');
+  if (!btn) return;
+  btn.className = 'up-panel-toggle ' + (upEnabled ? 'on' : '');
+  row.className = 'up-panel-row ' + (upEnabled ? 'active' : '');
+  desc.textContent = upEnabled
+    ? 'Quality rules + garage defaults active — best accuracy'
+    : 'OFF — faster & cheaper fills; use agent instructions for custom rules';
 }
 
 // ── FILL ───────────────────────────────────────────────────────

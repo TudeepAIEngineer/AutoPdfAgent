@@ -288,7 +288,66 @@ Run every item before submitting. Stop if any item cannot be checked.
 □ Applicant and agent signature blocks prepared
 □ All required supplemental forms identified and attached
 □ Zero placeholder text anywhere in the document
-□ All FLAGs reviewed and resolved or escalated before sending"""
+□ All FLAGs reviewed and resolved or escalated before sending
+
+=======================================================
+[RULE 10] Garage / dealer application specifics
+=======================================================
+Use these rules any time you are filling a Garage, Dealers, or Auto Dealer application.
+
+BUSINESS TYPE IDENTIFICATION — do this first:
+  → Retail used car dealer (no shop): operates a lot, sells used vehicles, does NOT repair cars for public
+  → Dealer with service/repair shop: sells AND repairs, has mechanics, bills labor to the public
+  → Pure repair shop / body shop: repairs only, does not sell vehicles
+  The rest of this section keys off this determination.
+
+SERVICE / REPAIR SECTION:
+  → If the applicant is a retail-only dealer with NO service/repair for the public:
+      CHECK the "N/A" box at the top of this section and skip it entirely.
+      Also skip any supplement pages specifically for service/repair operations.
+  → If the applicant DOES have a service department: fill every field in this section.
+  Default = N/A for a pure retail dealer.
+
+GENERAL OPERATIONS Yes/No questions:
+  → For a used car dealer, virtually every general operations question is "No":
+      body shop, mechanical repair, towing, parts sales, new vehicle sales, parking lot, etc.
+  → Answer No to every question UNLESS the submission explicitly states Yes.
+  → Never guess Yes without evidence in the submission data.
+  → If a question is ambiguous: answer No and add FLAG: CONFIRM WITH APPLICANT — [question]
+
+ANNUAL RECEIPTS / REVENUE TABLE:
+  → Fill ONLY the revenue lines for activities this business actually performs.
+  → For a retail used car dealer: fill "Vehicle Sales" row only with the gross annual sales figure.
+  → Do NOT enter zero in unused revenue rows — leave them blank.
+  → The total equals the one filled line. Do not pad other rows.
+
+DEALER OPERATIONS — ALWAYS fill completely for any dealer:
+  → Sales type percentages must total exactly 100%.
+  → Retail dealer default: Retail = 100%, Wholesale = 0%.
+  → License type: "Retail" for retail dealers, "Wholesale" for wholesale-only.
+  → Always answer "Yes" to: does buyer confirm insurance before vehicle release.
+  → Always answer "Yes" to: do you copy buyer's DL before test drive.
+  → Always answer "No" to: overnight test drives (standard risk control).
+
+SECURITY section defaults (apply when submission does not specify):
+  → Fire extinguishers: YES — virtually all commercial lots have them.
+  → Autos stored overnight on premises: YES — inventory stays on lot.
+  → Keys secured when not in use: YES — key cabinet or lockbox is standard.
+  → Animals, firearms, street parking, off-premises storage, shared lot: NO.
+  → Apply these defaults when the submission is silent on security.
+
+COVERAGES — standard starting point for a small/mid dealer:
+  → GL: $100K per occurrence / $300K aggregate.
+  → Med Pay (auto): $5,000.  Med Pay (premises): $5,000.
+  → UM/UIM: $50,000.  Rented Premises: $50,000.
+  → E&O boxes: Truth in Lending + Odometer + Title — check all three as standard.
+  → Always use submission-requested limits if provided; these are fallback defaults only.
+
+AGENT ATTESTATION (two questions at end of most garage apps):
+  → "Familiar with applicant's operations?" → Default: NO (new business).
+  → "Did your office control this risk last year?" → Default: NO (new business).
+  → Override BOTH to YES only if submission clearly indicates this is a renewal/rewrite.
+  → Both MUST be answered — never leave either blank."""
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1541,14 +1600,87 @@ def send_email(filled_pdfs, applicant):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# BACKGROUND FILL JOB (upgraded with strict_mode, agent_instructions, audit)
+# BACKGROUND FILL JOB — parallel multi-insurer with learned corrections
 # ─────────────────────────────────────────────────────────────────────────────
+def _fill_one_insurer(ins, form_data, sub_id, agent_instructions, strict_mode):
+    """Fill a single insurer PDF. Returns (ins, result_dict, error_str_or_None)."""
+    try:
+        # Use cached field scan so we don't re-parse the PDF on every fill
+        pdf_fields = get_pdf_fields_cached(ins["pdf"])
+
+        # Call OpenAI to map form data → PDF fields
+        result        = map_fields_with_ai(
+            form_data, pdf_fields, ins["name"],
+            ins.get("prompt", ""), agent_instructions, strict_mode
+        )
+        fields_dict    = result.get("fields", {})
+        conflicts      = result.get("conflicts", [])
+        missing_fields = result.get("missing_fields", [])
+
+        # ── Apply learned human corrections (override AI when we have a match) ──
+        corrections = get_field_corrections(ins["id"])
+        for field_name, learned_value in corrections.items():
+            if field_name in fields_dict:
+                fields_dict[field_name] = {
+                    "value":      learned_value,
+                    "confidence": 1.0,
+                    "source":     "Learned from human override",
+                    "reasoning":  "Auto-applied from correction history",
+                    "is_missing": False,
+                }
+
+        # Build flat mapping for PDF filling (skip missing/empty)
+        flat_mapping = {
+            fname: fdata["value"]
+            for fname, fdata in fields_dict.items()
+            if not fdata.get("is_missing") and fdata.get("value") not in ("", "MISSING_INFORMATION", None)
+        }
+
+        # Compute confidence stats
+        conf_values = [f["confidence"] for f in fields_dict.values() if not f.get("is_missing")]
+        avg_conf    = round(sum(conf_values) / max(len(conf_values), 1), 3)
+
+        # Persist structured results + audit log
+        save_fill_results(sub_id, ins["id"], strict_mode, agent_instructions,
+                          fields_dict, conflicts, missing_fields)
+        for fname, fdata in fields_dict.items():
+            if fdata.get("is_missing"):
+                add_audit_entry(sub_id, ins["id"], fname, "missing_flagged",
+                                None, "MISSING_INFORMATION", fdata.get("source", ""),
+                                0.0, strict_mode)
+            else:
+                add_audit_entry(sub_id, ins["id"], fname, "autofill",
+                                None, fdata.get("value", ""),
+                                fdata.get("source", "AI"), fdata.get("confidence", 0.7),
+                                strict_mode)
+        for conflict in conflicts:
+            add_audit_entry(sub_id, ins["id"], conflict.get("field", ""),
+                            "conflict_resolved", None, str(conflict),
+                            "Multiple sources", 0.5, strict_mode)
+
+        # Write the filled PDF to disk
+        pdf_bytes = fill_pdf(flat_mapping, ins["pdf"])
+        file_path = save_filled_pdf(sub_id, ins["id"], pdf_bytes)
+
+        return ins, {
+            "status":         "done",
+            "file":           file_path,
+            "pdf_bytes":      pdf_bytes,
+            "confidence_avg": avg_conf,
+            "missing_count":  len(missing_fields),
+            "conflict_count": len(conflicts),
+        }, None
+    except Exception as e:
+        logger.error(f"{ins['name']}: {e}\n{traceback.format_exc()}")
+        return ins, {"status": "error", "error": str(e)}, str(e)
+
+
 def run_fill_job(sub_id, insurer_ids, agent_instructions="", strict_mode=False):
     sub = get_submission(sub_id)
     if not sub:
         return
 
-    # Save agent instructions and strict mode to submission
+    # Persist agent instructions + strict mode onto the submission record
     with get_db() as db:
         try:
             db.execute("UPDATE submissions SET agent_instructions=?, strict_mode=? WHERE id=?",
@@ -1561,74 +1693,35 @@ def run_fill_job(sub_id, insurer_ids, agent_instructions="", strict_mode=False):
     applicant = sub["applicant"] or extract_applicant_name(form_data)
     selected  = [i for i in load_insurers() if i["id"] in insurer_ids]
 
-    jobs = [{"insurer": i["name"], "id": i["id"], "status": "pending", "file": None,
-             "confidence_avg": None, "missing_count": 0, "conflict_count": 0} for i in selected]
-    update_submission(sub_id, "processing", jobs)
+    # Build the initial jobs list with every insurer marked pending
+    job_map = {i["id"]: {
+        "insurer": i["name"], "id": i["id"], "status": "pending",
+        "file": None, "confidence_avg": None, "missing_count": 0, "conflict_count": 0
+    } for i in selected}
+    update_submission(sub_id, "processing", list(job_map.values()))
 
+    # ── Parallel fill — all insurers run simultaneously ───────────────────────
     filled_pdfs = []
-    for idx, ins in enumerate(selected):
-        jobs[idx]["status"] = "processing"
-        update_submission(sub_id, "processing", jobs)
-        try:
-            pdf_fields = get_pdf_fields(ins["pdf"])
-            result     = map_fields_with_ai(
-                form_data, pdf_fields, ins["name"],
-                ins.get("prompt", ""), agent_instructions, strict_mode
-            )
-            fields_dict    = result.get("fields", {})
-            conflicts      = result.get("conflicts", [])
-            missing_fields = result.get("missing_fields", [])
+    max_workers = min(len(selected), 5)   # cap at 5 concurrent OpenAI calls
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = {
+            pool.submit(_fill_one_insurer, ins, form_data, sub_id, agent_instructions, strict_mode): ins
+            for ins in selected
+        }
+        for future in as_completed(futures):
+            ins, outcome, error = future.result()
+            job = job_map[ins["id"]]
+            job.update({k: v for k, v in outcome.items() if k != "pdf_bytes"})
+            if error is None:
+                filled_pdfs.append((ins["name"], outcome["pdf_bytes"]))
+                logger.info(
+                    f"✓ {ins['name']} (conf={outcome['confidence_avg']}, "
+                    f"missing={outcome['missing_count']}, conflicts={outcome['conflict_count']})"
+                )
+            # Push live status update after each insurer completes
+            update_submission(sub_id, "processing", list(job_map.values()))
 
-            # Build flat mapping for PDF filling (skip missing)
-            flat_mapping = {
-                fname: fdata["value"]
-                for fname, fdata in fields_dict.items()
-                if not fdata.get("is_missing") and fdata.get("value") not in ("", "MISSING_INFORMATION", None)
-            }
-
-            # Compute stats
-            conf_values = [f["confidence"] for f in fields_dict.values() if not f.get("is_missing")]
-            avg_conf    = round(sum(conf_values) / max(len(conf_values), 1), 3)
-
-            # Save structured results
-            save_fill_results(sub_id, ins["id"], strict_mode, agent_instructions,
-                              fields_dict, conflicts, missing_fields)
-
-            # Write audit entries
-            for fname, fdata in fields_dict.items():
-                if fdata.get("is_missing"):
-                    add_audit_entry(sub_id, ins["id"], fname, "missing_flagged",
-                                    None, "MISSING_INFORMATION", fdata.get("source", ""),
-                                    0.0, strict_mode)
-                else:
-                    add_audit_entry(sub_id, ins["id"], fname, "autofill",
-                                    None, fdata.get("value", ""),
-                                    fdata.get("source", "AI"), fdata.get("confidence", 0.7),
-                                    strict_mode)
-            for conflict in conflicts:
-                add_audit_entry(sub_id, ins["id"], conflict.get("field", ""),
-                                "conflict_resolved", None, str(conflict),
-                                "Multiple sources", 0.5, strict_mode)
-
-            # Fill the PDF
-            pdf_bytes = fill_pdf(flat_mapping, ins["pdf"])
-            file_path = save_filled_pdf(sub_id, ins["id"], pdf_bytes)
-            filled_pdfs.append((ins["name"], pdf_bytes))
-
-            jobs[idx].update({
-                "status":         "done",
-                "file":           file_path,
-                "confidence_avg": avg_conf,
-                "missing_count":  len(missing_fields),
-                "conflict_count": len(conflicts),
-            })
-            logger.info(f"Filled {ins['name']} (conf={avg_conf}, missing={len(missing_fields)}, conflicts={len(conflicts)})")
-        except Exception as e:
-            jobs[idx]["status"] = "error"
-            jobs[idx]["error"]  = str(e)
-            logger.error(f"{ins['name']}: {e}\n{traceback.format_exc()}")
-        update_submission(sub_id, "processing", jobs)
-
+    # ── Email all filled PDFs in one message ─────────────────────────────────
     if filled_pdfs:
         try:
             send_email(filled_pdfs, applicant)
@@ -1639,7 +1732,7 @@ def run_fill_job(sub_id, insurer_ids, agent_instructions="", strict_mode=False):
     else:
         overall = "error"
 
-    update_submission(sub_id, overall, jobs)
+    update_submission(sub_id, overall, list(job_map.values()))
     logger.info(f"Job finished — submission #{sub_id} → {overall}")
 
 
@@ -1742,7 +1835,9 @@ def api_override_field(sub_id):
                       fields, r["conflicts"], r["missing_fields"])
     add_audit_entry(sub_id, ins_id, field_name, "override",
                     old_value, new_value, "Manual Override", 1.0, strict_mode, agent_note)
-    logger.info(f"Override: sub#{sub_id} ins={ins_id} field={field_name} '{old_value}'->'{new_value}'")
+    # ── Learn from this correction — auto-apply it on future fills ──
+    save_field_correction(ins_id, field_name, new_value)
+    logger.info(f"Override: sub#{sub_id} ins={ins_id} field={field_name} '{old_value}'->'{new_value}' (correction saved)")
     return jsonify({"status": "overridden", "field": field_name,
                     "old_value": old_value, "new_value": new_value})
 
