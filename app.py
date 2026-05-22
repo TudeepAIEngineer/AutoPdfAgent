@@ -25,13 +25,15 @@ Run:
     Open: http://localhost:5000
 """
 
-import base64, csv, io, json, logging, os, re, smtplib, sqlite3
+import base64, csv, io, json, logging, os, re, secrets, smtplib, sqlite3
 import threading, time, traceback, warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from email import encoders
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from functools import wraps
 from pathlib import Path
 
 warnings.filterwarnings("ignore")
@@ -42,9 +44,10 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env", override=False)
 
 import requests as http_requests
-from flask import Flask, jsonify, request, send_from_directory, send_file
+from flask import Flask, jsonify, request, send_from_directory, send_file, session
 from openai import OpenAI
 from pypdf import PdfReader, PdfWriter
+from werkzeug.security import generate_password_hash, check_password_hash
 
 # Optional deps — gracefully degrade if not installed
 try:
@@ -123,6 +126,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__, static_folder="static")
+app.secret_key = os.getenv("SECRET_KEY", "insurance-autofill-secret-key-2024")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -385,6 +389,30 @@ def init_db():
                 last_used_at TEXT
             )""")
 
+        # field_corrections: learned overrides — auto-applied on future fills
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS field_corrections (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                ins_id     TEXT NOT NULL,
+                field_name TEXT NOT NULL,
+                value      TEXT NOT NULL,
+                use_count  INTEGER DEFAULT 1,
+                updated_at TEXT NOT NULL,
+                UNIQUE(ins_id, field_name) ON CONFLICT REPLACE
+            )""")
+
+        # users: login accounts with admin approval flow
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                email         TEXT UNIQUE NOT NULL COLLATE NOCASE,
+                name          TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                role          TEXT NOT NULL DEFAULT 'user',
+                status        TEXT NOT NULL DEFAULT 'pending',
+                created_at    TEXT NOT NULL
+            )""")
+
         db.commit()
     logger.info("Database ready")
 
@@ -466,6 +494,75 @@ def seed_defaults():
     """Seed default settings on first run (never overwrites existing values)."""
     if not get_setting("universal_prompt"):
         set_setting("universal_prompt", DEFAULT_UNIVERSAL_PROMPT)
+    # Seed default report recipients from env
+    if not get_setting("report_recipients"):
+        default_recipients = CONFIG.get("RECIPIENT_EMAIL", "")
+        set_setting("report_recipients", default_recipients)
+
+
+def seed_admin():
+    """Create default admin account if no admin exists yet."""
+    admin_email = os.getenv("ADMIN_EMAIL", CONFIG.get("RECIPIENT_EMAIL", "admin@example.com"))
+    admin_name  = os.getenv("ADMIN_NAME", "Admin")
+    admin_pass  = os.getenv("ADMIN_PASSWORD", "Admin1234!")
+    with get_db() as db:
+        existing = db.execute("SELECT id FROM users WHERE role='admin' LIMIT 1").fetchone()
+        if not existing:
+            db.execute(
+                "INSERT OR IGNORE INTO users (email, name, password_hash, role, status, created_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (admin_email, admin_name, generate_password_hash(admin_pass),
+                 "admin", "approved", datetime.now().isoformat())
+            )
+            db.commit()
+            logger.info(f"Default admin created: {admin_email} / {admin_pass}")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AUTH HELPERS & DECORATORS
+# ─────────────────────────────────────────────────────────────────────────────
+def get_current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    with get_db() as db:
+        row = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        return dict(row) if row else None
+
+def require_auth(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("user_id"):
+            return jsonify({"error": "Authentication required"}), 401
+        return f(*args, **kwargs)
+    return decorated
+
+def require_admin(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("user_id"):
+            return jsonify({"error": "Authentication required"}), 401
+        if session.get("user_role") != "admin":
+            return jsonify({"error": "Admin access required"}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# AUTH GUARD — protect all /api/* routes except public ones
+# ─────────────────────────────────────────────────────────────────────────────
+_PUBLIC_PATHS = {"/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/auth/signup"}
+
+@app.before_request
+def check_auth():
+    # Static files and HTML page are always accessible (login page lives there)
+    if not request.path.startswith("/api/"):
+        return None
+    # Public auth endpoints
+    if request.path in _PUBLIC_PATHS:
+        return None
+    if not session.get("user_id"):
+        return jsonify({"error": "Authentication required"}), 401
 
 
 def compile_universal_prompt(full_text: str) -> str:
@@ -630,6 +727,73 @@ def get_pdf_fields(pdf_path):
     reader = PdfReader(pdf_path)
     fields = reader.get_fields() or {}
     return [k for k, v in fields.items() if str(v.get("/FT", "")) not in ("/Sig", "")]
+
+
+def get_pdf_fields_cached(pdf_path):
+    """Return AcroForm field names from cache; re-scan only when the PDF changes."""
+    path = Path(pdf_path)
+    if not path.exists():
+        return []
+    mtime_key = f"pdfcache__{path.stem}__{int(path.stat().st_mtime)}"
+    cached = get_setting(mtime_key, "")
+    if cached:
+        try:
+            return json.loads(cached)
+        except Exception:
+            pass
+    fields = get_pdf_fields(pdf_path)
+    set_setting(mtime_key, json.dumps(fields))
+    logger.info(f"PDF field cache updated: {path.name} → {len(fields)} fields")
+    return fields
+
+
+# ── Field correction helpers ──────────────────────────────────────────────────
+
+def get_field_corrections(ins_id):
+    """Return dict of {field_name: corrected_value} learned from previous human overrides."""
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT field_name, value FROM field_corrections WHERE ins_id=? ORDER BY use_count DESC",
+            (ins_id,)
+        ).fetchall()
+    return {r["field_name"]: r["value"] for r in rows}
+
+
+def save_field_correction(ins_id, field_name, value):
+    """Persist a human override so the AI learns from it on future fills."""
+    with get_db() as db:
+        db.execute("""
+            INSERT INTO field_corrections (ins_id, field_name, value, use_count, updated_at)
+            VALUES (?,?,?,1,?)
+            ON CONFLICT(ins_id, field_name) DO UPDATE SET
+                value=excluded.value,
+                use_count=use_count+1,
+                updated_at=excluded.updated_at
+        """, (ins_id, field_name, value, datetime.now().isoformat()))
+        db.commit()
+
+
+# ── Auto-fill trigger ─────────────────────────────────────────────────────────
+
+def trigger_auto_fill(sub_id):
+    """
+    Kick off a background fill for all enabled insurers immediately after a
+    new submission arrives — only when the 'auto_fill_enabled' setting is ON.
+    """
+    if get_setting("auto_fill_enabled", "0") != "1":
+        return
+    enabled = get_enabled_insurers()
+    if not enabled:
+        return
+    ins_ids = [i["id"] for i in enabled]
+    t = threading.Thread(
+        target=run_fill_job,
+        args=(sub_id, ins_ids),
+        kwargs={"agent_instructions": "", "strict_mode": False},
+        daemon=True
+    )
+    t.start()
+    logger.info(f"[AutoFill] ▶ Auto-fill triggered for submission #{sub_id} ({len(ins_ids)} insurer(s))")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1343,14 +1507,20 @@ def save_filled_pdf(sub_id, ins_id, pdf_bytes):
 # EMAIL
 # ─────────────────────────────────────────────────────────────────────────────
 def send_email(filled_pdfs, applicant):
+    # Use the configurable recipients list (managed by admin in System Setup)
+    raw_recipients = get_setting("report_recipients", CONFIG.get("RECIPIENT_EMAIL", ""))
+    recipients = [e.strip() for e in raw_recipients.split(",") if e.strip()]
+    if not recipients:
+        recipients = [CONFIG["RECIPIENT_EMAIL"]]
+
     names   = ", ".join(n for n, _ in filled_pdfs)
     subject = f"Garage App — {applicant} — {len(filled_pdfs)} Insurer(s) — {datetime.now().strftime('%Y-%m-%d %H:%M')}"
-    body    = (f"Hello Tudeep,\n\nApplicant: {applicant}\n"
+    body    = (f"Applicant: {applicant}\n"
                f"Submitted: {datetime.now().strftime('%B %d, %Y at %H:%M')}\n"
                f"Insurers:  {names}\n\n{len(filled_pdfs)} filled PDF(s) attached.\n\n— Auto-Fill System")
     msg = MIMEMultipart()
     msg["From"]    = CONFIG["SMTP_USER"]
-    msg["To"]      = CONFIG["RECIPIENT_EMAIL"]
+    msg["To"]      = ", ".join(recipients)
     msg["Subject"] = subject
     msg.attach(MIMEText(body, "plain"))
     ts   = datetime.now().strftime("%Y%m%d_%H%M")
@@ -1366,8 +1536,8 @@ def send_email(filled_pdfs, applicant):
         s.ehlo()
         s.starttls()
         s.login(CONFIG["SMTP_USER"], CONFIG["SMTP_PASSWORD"])
-        s.sendmail(CONFIG["SMTP_USER"], CONFIG["RECIPIENT_EMAIL"], msg.as_string())
-    logger.info(f"Email sent to {CONFIG['RECIPIENT_EMAIL']}")
+        s.sendmail(CONFIG["SMTP_USER"], recipients, msg.as_string())
+    logger.info(f"Email sent to {', '.join(recipients)}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1800,6 +1970,42 @@ def api_use_saved_prompt(pid):
     return jsonify({"text": row["text"]})
 
 
+@app.route("/api/files", methods=["GET"])
+def api_list_files():
+    """List all filled PDFs stored on disk, enriched with submission & insurer metadata."""
+    files = []
+    if not FILLED_DIR.exists():
+        return jsonify([])
+    insurers = load_insurers()
+    ins_map  = {i["id"]: i["name"] for i in insurers}
+
+    # Walk sub_id folders in reverse order (newest first)
+    sub_dirs = sorted(
+        (d for d in FILLED_DIR.iterdir() if d.is_dir() and d.name.isdigit()),
+        key=lambda d: int(d.name), reverse=True
+    )
+    for sub_dir in sub_dirs:
+        sub_id = int(sub_dir.name)
+        sub    = get_submission(sub_id)
+        if not sub:
+            continue
+        for pdf_file in sorted(sub_dir.glob("*.pdf"),
+                                key=lambda f: f.stat().st_mtime, reverse=True):
+            ins_id  = pdf_file.stem
+            stat    = pdf_file.stat()
+            files.append({
+                "sub_id":       sub_id,
+                "ins_id":       ins_id,
+                "applicant":    sub.get("applicant") or "Unknown",
+                "insurer":      ins_map.get(ins_id, ins_id),
+                "source":       sub.get("source", ""),
+                "size_bytes":   stat.st_size,
+                "created_at":   datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                "download_url": f"/api/download/{sub_id}/{ins_id}",
+            })
+    return jsonify(files)
+
+
 @app.route("/api/download/<int:sub_id>/<ins_id>", methods=["GET"])
 def api_download(sub_id, ins_id):
     path = FILLED_DIR / str(sub_id) / f"{ins_id}.pdf"
@@ -2065,6 +2271,290 @@ def api_status():
     })
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# AUTH ROUTES
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.route("/api/auth/signup", methods=["POST"])
+def api_auth_signup():
+    body     = request.get_json(force=True) or {}
+    email    = body.get("email", "").strip().lower()
+    name     = body.get("name", "").strip()
+    password = body.get("password", "")
+    if not email or not name or not password:
+        return jsonify({"error": "Name, email and password are required"}), 400
+    if len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters"}), 400
+    with get_db() as db:
+        existing = db.execute("SELECT id FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
+        if existing:
+            return jsonify({"error": "An account with this email already exists"}), 409
+        db.execute(
+            "INSERT INTO users (email,name,password_hash,role,status,created_at) VALUES (?,?,?,?,?,?)",
+            (email, name, generate_password_hash(password), "user", "pending", datetime.now().isoformat())
+        )
+        db.commit()
+    # Notify all admins
+    try:
+        _send_signup_notification(name, email)
+    except Exception:
+        pass
+    return jsonify({"status": "pending",
+                    "message": "Signup request submitted. An admin will review your account."})
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def api_auth_login():
+    body     = request.get_json(force=True) or {}
+    email    = body.get("email", "").strip().lower()
+    password = body.get("password", "")
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+    with get_db() as db:
+        user = db.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
+    if not user:
+        return jsonify({"error": "Invalid email or password"}), 401
+    if not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid email or password"}), 401
+    if user["status"] == "pending":
+        return jsonify({"error": "Your account is pending admin approval. You'll be notified when approved."}), 403
+    if user["status"] == "rejected":
+        return jsonify({"error": "Your access request was not approved. Contact your administrator."}), 403
+    session["user_id"]    = user["id"]
+    session["user_email"] = user["email"]
+    session["user_name"]  = user["name"]
+    session["user_role"]  = user["role"]
+    return jsonify({"id": user["id"], "email": user["email"], "name": user["name"], "role": user["role"]})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def api_auth_logout():
+    session.clear()
+    return jsonify({"status": "logged_out"})
+
+
+@app.route("/api/auth/me", methods=["GET"])
+def api_auth_me():
+    if not session.get("user_id"):
+        return jsonify({"error": "Not authenticated"}), 401
+    return jsonify({
+        "id":    session["user_id"],
+        "email": session["user_email"],
+        "name":  session["user_name"],
+        "role":  session["user_role"],
+    })
+
+
+@app.route("/api/auth/change-password", methods=["POST"])
+@require_auth
+def api_change_password():
+    body   = request.get_json(force=True) or {}
+    old_pw = body.get("old_password", "")
+    new_pw = body.get("new_password", "")
+    if not old_pw or not new_pw:
+        return jsonify({"error": "Both current and new passwords are required"}), 400
+    if len(new_pw) < 6:
+        return jsonify({"error": "New password must be at least 6 characters"}), 400
+    with get_db() as db:
+        user = db.execute("SELECT * FROM users WHERE id=?", (session["user_id"],)).fetchone()
+        if not user or not check_password_hash(user["password_hash"], old_pw):
+            return jsonify({"error": "Current password is incorrect"}), 400
+        db.execute("UPDATE users SET password_hash=? WHERE id=?",
+                   (generate_password_hash(new_pw), session["user_id"]))
+        db.commit()
+    return jsonify({"status": "password_changed"})
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ADMIN — USER MANAGEMENT ROUTES
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.route("/api/admin/users", methods=["GET"])
+@require_admin
+def api_admin_list_users():
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT id,email,name,role,status,created_at FROM users ORDER BY created_at DESC"
+        ).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/admin/users", methods=["POST"])
+@require_admin
+def api_admin_create_user():
+    body     = request.get_json(force=True) or {}
+    email    = body.get("email", "").strip().lower()
+    name     = body.get("name", "").strip()
+    password = body.get("password", "")
+    role     = body.get("role", "user")
+    if not email or not name or not password:
+        return jsonify({"error": "Name, email and password are required"}), 400
+    if len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters"}), 400
+    if role not in ("admin", "user"):
+        role = "user"
+    with get_db() as db:
+        existing = db.execute("SELECT id FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone()
+        if existing:
+            return jsonify({"error": "Email already exists"}), 409
+        cur = db.execute(
+            "INSERT INTO users (email,name,password_hash,role,status,created_at) VALUES (?,?,?,?,?,?)",
+            (email, name, generate_password_hash(password), role, "approved", datetime.now().isoformat())
+        )
+        db.commit()
+        uid = cur.lastrowid
+    return jsonify({"id": uid, "email": email, "name": name, "role": role, "status": "approved"}), 201
+
+
+@app.route("/api/admin/users/<int:uid>/approve", methods=["POST"])
+@require_admin
+def api_admin_approve_user(uid):
+    with get_db() as db:
+        user = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not user:
+            return jsonify({"error": "User not found"}), 404
+        db.execute("UPDATE users SET status='approved' WHERE id=?", (uid,))
+        db.commit()
+    try:
+        _send_approval_email(user["email"], user["name"], approved=True)
+    except Exception:
+        pass
+    return jsonify({"status": "approved"})
+
+
+@app.route("/api/admin/users/<int:uid>/reject", methods=["POST"])
+@require_admin
+def api_admin_reject_user(uid):
+    with get_db() as db:
+        user = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not user:
+            return jsonify({"error": "User not found"}), 404
+        db.execute("UPDATE users SET status='rejected' WHERE id=?", (uid,))
+        db.commit()
+    try:
+        _send_approval_email(user["email"], user["name"], approved=False)
+    except Exception:
+        pass
+    return jsonify({"status": "rejected"})
+
+
+@app.route("/api/admin/users/<int:uid>/promote", methods=["POST"])
+@require_admin
+def api_admin_promote_user(uid):
+    if uid == session["user_id"]:
+        return jsonify({"error": "Cannot change your own role"}), 400
+    with get_db() as db:
+        user = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not user:
+            return jsonify({"error": "User not found"}), 404
+        new_role = "admin" if user["role"] == "user" else "user"
+        db.execute("UPDATE users SET role=? WHERE id=?", (new_role, uid))
+        db.commit()
+    return jsonify({"role": new_role})
+
+
+@app.route("/api/admin/users/<int:uid>/reset-password", methods=["POST"])
+@require_admin
+def api_admin_reset_password(uid):
+    body   = request.get_json(force=True) or {}
+    new_pw = body.get("password", "")
+    if not new_pw or len(new_pw) < 6:
+        return jsonify({"error": "Password must be at least 6 characters"}), 400
+    with get_db() as db:
+        db.execute("UPDATE users SET password_hash=? WHERE id=?",
+                   (generate_password_hash(new_pw), uid))
+        db.commit()
+    return jsonify({"status": "password_reset"})
+
+
+@app.route("/api/admin/users/<int:uid>", methods=["DELETE"])
+@require_admin
+def api_admin_delete_user(uid):
+    if uid == session["user_id"]:
+        return jsonify({"error": "Cannot delete your own account"}), 400
+    with get_db() as db:
+        db.execute("DELETE FROM users WHERE id=?", (uid,))
+        db.commit()
+    return jsonify({"status": "deleted"})
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ADMIN — REPORT RECIPIENTS
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.route("/api/admin/report-recipients", methods=["GET"])
+@require_admin
+def api_get_report_recipients():
+    raw = get_setting("report_recipients", CONFIG.get("RECIPIENT_EMAIL",""))
+    emails = [e.strip() for e in raw.split(",") if e.strip()]
+    return jsonify({"emails": emails})
+
+
+@app.route("/api/admin/report-recipients", methods=["POST"])
+@require_admin
+def api_set_report_recipients():
+    body   = request.get_json(force=True) or {}
+    emails = body.get("emails", [])
+    if isinstance(emails, str):
+        emails = [e.strip() for e in emails.split(",")]
+    valid = [e.strip() for e in emails if "@" in e.strip()]
+    if not valid:
+        return jsonify({"error": "Provide at least one valid email address"}), 400
+    set_setting("report_recipients", ", ".join(valid))
+    return jsonify({"emails": valid})
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# EMAIL HELPERS FOR AUTH
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _send_signup_notification(name, email):
+    """Notify admins that a new signup request has arrived."""
+    if not (CONFIG["SMTP_USER"] and CONFIG["SMTP_PASSWORD"] and
+            CONFIG["SMTP_PASSWORD"] != "YOUR_APP_PASSWORD"):
+        return
+    with get_db() as db:
+        admins = db.execute("SELECT email FROM users WHERE role='admin'").fetchall()
+    admin_emails = [r["email"] for r in admins]
+    if not admin_emails:
+        admin_emails = [CONFIG["RECIPIENT_EMAIL"]]
+    msg = MIMEMultipart()
+    msg["Subject"] = f"[AutoFill] New signup request: {name}"
+    msg["From"]    = CONFIG["SMTP_USER"]
+    msg["To"]      = ", ".join(admin_emails)
+    body_html = f"""
+    <h3>New Signup Request</h3>
+    <p><strong>{name}</strong> ({email}) has requested access to the Insurance Auto-Fill system.</p>
+    <p>Log in to the admin dashboard → User Management to approve or reject this request.</p>
+    """
+    msg.attach(MIMEText(body_html, "html"))
+    with smtplib.SMTP(CONFIG["SMTP_HOST"], CONFIG["SMTP_PORT"]) as s:
+        s.starttls()
+        s.login(CONFIG["SMTP_USER"], CONFIG["SMTP_PASSWORD"])
+        s.sendmail(CONFIG["SMTP_USER"], admin_emails, msg.as_string())
+
+
+def _send_approval_email(to_email, name, approved=True):
+    """Notify user that their account was approved or rejected."""
+    if not (CONFIG["SMTP_USER"] and CONFIG["SMTP_PASSWORD"] and
+            CONFIG["SMTP_PASSWORD"] != "YOUR_APP_PASSWORD"):
+        return
+    msg = MIMEMultipart()
+    msg["From"] = CONFIG["SMTP_USER"]
+    msg["To"]   = to_email
+    if approved:
+        msg["Subject"] = "[AutoFill] Your account has been approved"
+        body_html = f"<h3>Welcome, {name}!</h3><p>Your Insurance Auto-Fill account has been approved. You can now log in.</p>"
+    else:
+        msg["Subject"] = "[AutoFill] Your access request was not approved"
+        body_html = f"<p>Hi {name},</p><p>Unfortunately your access request was not approved. Please contact your administrator for more information.</p>"
+    msg.attach(MIMEText(body_html, "html"))
+    with smtplib.SMTP(CONFIG["SMTP_HOST"], CONFIG["SMTP_PORT"]) as s:
+        s.starttls()
+        s.login(CONFIG["SMTP_USER"], CONFIG["SMTP_PASSWORD"])
+        s.sendmail(CONFIG["SMTP_USER"], [to_email], msg.as_string())
+
+
 # ── Static / Dashboard ────────────────────────────────────────────────────────
 
 @app.route("/", methods=["GET"])
@@ -2077,6 +2567,12 @@ def favicon():
     return send_from_directory("static", "favicon.ico")
 
 
+@app.route("/favicon", methods=["GET"])
+def favicon_no_ext():
+    # Some setups request /favicon instead of /favicon.ico
+    return send_from_directory("static", "favicon.ico")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # ENTRY POINT
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2086,6 +2582,7 @@ if __name__ == "__main__":
     INTAKE_FOLDER.mkdir(parents=True, exist_ok=True)
     init_db()
     seed_defaults()
+    seed_admin()
 
     enabled = get_enabled_insurers()
     forms   = load_forms()

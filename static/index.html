@@ -326,6 +326,66 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 .lib-del-btn{padding:5px 8px;border-radius:6px;font-size:.74rem;font-weight:600;border:1.5px solid var(--gray2);color:var(--red);background:#fff;cursor:pointer;transition:all .12s}
 .lib-del-btn:hover{background:var(--red-lt);border-color:var(--red)}
 .cat-colors{agent:'var(--purple)',carrier:'var(--brand2)',state:'var(--green)',client:'var(--amber)'}
+
+/* ─── FILE LIBRARY ─── */
+.file-card{display:flex;align-items:center;gap:12px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:12px 15px;margin-bottom:7px;transition:box-shadow .12s,transform .1s;border:1.5px solid transparent}
+.file-card:hover{box-shadow:0 4px 16px rgba(0,0,0,.11);transform:translateY(-1px);border-color:var(--teal)}
+.file-icon{width:40px;height:40px;border-radius:9px;background:var(--teal-lt);color:var(--teal);display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0}
+.file-info{flex:1;min-width:0}
+.file-applicant{font-weight:700;font-size:.87rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file-insurer{font-size:.74rem;color:var(--brand2);font-weight:600;margin-top:1px}
+.file-meta{display:flex;gap:8px;margin-top:4px;flex-wrap:wrap;align-items:center;font-size:.68rem;color:var(--gray3)}
+.file-size{font-family:monospace}
+.file-dl-btn{display:flex;align-items:center;gap:6px;padding:8px 14px;background:var(--teal);color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer;text-decoration:none;transition:background .12s;flex-shrink:0;white-space:nowrap}
+.file-dl-btn:hover{background:var(--brand2)}
+.file-dl-btn svg{width:14px;height:14px}
+.files-empty{text-align:center;padding:50px 20px;color:var(--gray3)}
+.files-empty .icon{font-size:2.8rem;margin-bottom:12px}
+
+/* ─── AUTH OVERLAY ─── */
+#auth-overlay{position:fixed;inset:0;z-index:1000;background:linear-gradient(135deg,#1a3a6b 0%,#1a4f8a 50%,#2563eb 100%);display:flex;align-items:center;justify-content:center;padding:16px}
+#auth-overlay.hidden{display:none}
+.auth-card{background:#fff;border-radius:18px;box-shadow:0 24px 64px rgba(0,0,0,.28);width:420px;max-width:100%;overflow:hidden}
+.auth-brand{background:var(--brand);padding:24px 28px 20px;text-align:center}
+.auth-brand-icon{font-size:2.2rem;margin-bottom:8px}
+.auth-brand-title{color:#fff;font-size:1.1rem;font-weight:800;letter-spacing:.01em}
+.auth-brand-sub{color:rgba(255,255,255,.65);font-size:.75rem;margin-top:3px}
+.auth-tabs{display:flex;border-bottom:1px solid var(--gray2)}
+.auth-tab{flex:1;padding:13px;font-size:.82rem;font-weight:600;color:var(--gray3);border:none;background:#fff;cursor:pointer;transition:color .12s,border-color .12s;border-bottom:2.5px solid transparent;margin-bottom:-1px}
+.auth-tab.active{color:var(--brand2);border-bottom-color:var(--brand2)}
+.auth-body{padding:22px 24px 24px}
+.auth-input-group{margin-bottom:13px}
+.auth-input-group label{display:block;font-size:.73rem;font-weight:600;color:var(--gray4);margin-bottom:4px}
+.auth-input-group input{width:100%;padding:10px 13px;border:1.5px solid var(--gray2);border-radius:8px;font-size:.86rem;outline:none;transition:border-color .15s;font-family:inherit}
+.auth-input-group input:focus{border-color:var(--brand2)}
+.auth-submit-btn{width:100%;padding:11px;background:var(--brand2);color:#fff;border:none;border-radius:9px;font-size:.88rem;font-weight:700;cursor:pointer;transition:background .15s;margin-top:4px}
+.auth-submit-btn:hover{background:var(--brand)}
+.auth-submit-btn:disabled{opacity:.5;cursor:not-allowed}
+.auth-error{font-size:.77rem;color:var(--red);margin-top:8px;min-height:18px;font-weight:500}
+.auth-success{font-size:.77rem;color:var(--green);margin-top:8px;font-weight:600}
+.auth-footer-note{font-size:.71rem;color:var(--gray3);text-align:center;margin-top:14px;line-height:1.5}
+
+/* ─── USER MGMT PAGE ─── */
+.user-card{display:flex;align-items:center;gap:12px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:11px 14px;margin-bottom:7px;border-left:4px solid var(--gray2);transition:border-color .15s}
+.user-card.pending{border-left-color:var(--yellow)}
+.user-card.approved{border-left-color:var(--green)}
+.user-card.rejected{border-left-color:var(--red)}
+.user-avatar{width:38px;height:38px;border-radius:50%;background:var(--brand-lt);color:var(--brand2);display:flex;align-items:center;justify-content:center;font-size:.95rem;font-weight:700;flex-shrink:0}
+.user-info{flex:1;min-width:0}
+.user-name{font-weight:700;font-size:.87rem}
+.user-email{font-size:.72rem;color:var(--gray3);margin-top:1px}
+.user-meta{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;align-items:center}
+.role-badge{font-size:.62rem;font-weight:700;padding:2px 7px;border-radius:99px;text-transform:uppercase}
+.role-admin{background:var(--brand-lt);color:var(--brand2)}
+.role-user{background:var(--gray1);color:var(--gray4)}
+.status-badge{font-size:.62rem;font-weight:700;padding:2px 7px;border-radius:99px;text-transform:uppercase}
+.status-pending{background:var(--yellow-lt);color:var(--amber)}
+.status-approved{background:var(--green-lt);color:var(--green)}
+.status-rejected{background:var(--red-lt);color:var(--red)}
+.user-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;align-items:center}
+.section-hd{font-size:.78rem;font-weight:700;color:var(--gray3);text-transform:uppercase;letter-spacing:.08em;margin:18px 0 9px;padding-bottom:5px;border-bottom:1px solid var(--gray2)}
+.section-hd:first-child{margin-top:0}
+.pending-count-badge{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;background:var(--yellow);color:#fff;border-radius:50%;font-size:.64rem;font-weight:800;margin-left:5px}
 </style>
 </head>
 <body>
@@ -335,6 +395,15 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
   <div id="hdr-right">
     <div id="poll-indicator"><div id="poll-dot"></div><span id="poll-text">Auto-polling</span></div>
     <div id="hdr-pills"></div>
+    <div id="hdr-user" style="display:none;align-items:center;gap:8px;margin-left:6px">
+      <div id="hdr-user-info" style="text-align:right">
+        <div id="hdr-user-name" style="font-size:.75rem;font-weight:700;color:#fff"></div>
+        <div id="hdr-user-role" style="font-size:.62rem;color:rgba(255,255,255,.55)"></div>
+      </div>
+      <div id="hdr-avatar" style="width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:700;color:#fff;flex-shrink:0"></div>
+      <button onclick="openChangePasswordModal()" style="background:rgba(255,255,255,.15);border:none;color:#fff;padding:4px 9px;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer" title="Change Password">🔑</button>
+      <button onclick="doLogout()" style="background:rgba(255,255,255,.15);border:none;color:#fff;padding:4px 9px;border-radius:6px;font-size:.68rem;font-weight:600;cursor:pointer">Sign Out</button>
+    </div>
   </div>
 </header>
 
@@ -346,6 +415,10 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
   <button class="nav-btn active" onclick="showPage('submissions',this)">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
     <span>All Submissions</span><span class="nav-badge" id="badge-total">0</span>
+  </button>
+  <button class="nav-btn" onclick="showPage('files',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+    <span>File Library</span><span class="nav-badge" id="badge-files" style="background:var(--teal)">0</span>
   </button>
 
   <div class="nav-divider"></div>
@@ -366,16 +439,29 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
     <span>Add Insurer PDF</span>
   </button>
 
-  <div class="nav-divider"></div>
-  <div class="aside-hd">System</div>
-  <button class="nav-btn" onclick="showPage('prompts',this)">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-    <span>Prompt Library</span><span class="nav-badge" id="badge-saved-prompts" style="background:var(--purple)">0</span>
-  </button>
-  <button class="nav-btn" onclick="showPage('audit',this)">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
-    <span>Audit Log</span><span class="nav-badge yellow" id="badge-audit">0</span>
-  </button>
+  <!-- Admin-only section — hidden for regular users -->
+  <div id="admin-nav-section" style="display:none">
+    <div class="nav-divider"></div>
+    <div class="aside-hd">System</div>
+    <button class="nav-btn" onclick="showPage('prompts',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+      <span>Prompt Library</span><span class="nav-badge" id="badge-saved-prompts" style="background:var(--purple)">0</span>
+    </button>
+    <button class="nav-btn" onclick="showPage('audit',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
+      <span>Audit Log</span><span class="nav-badge yellow" id="badge-audit">0</span>
+    </button>
+    <button class="nav-btn" onclick="showPage('setup',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+      <span>System Setup</span><span class="nav-badge" id="badge-setup" style="background:var(--gray3)">⚙</span>
+    </button>
+    <div class="nav-divider"></div>
+    <div class="aside-hd">Admin</div>
+    <button class="nav-btn" onclick="showPage('users',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+      <span>User Management</span><span class="nav-badge yellow" id="badge-pending">0</span>
+    </button>
+  </div>
 </aside>
 
 <!-- ══════════ MAIN ══════════ -->
@@ -385,7 +471,6 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
 <div class="page active" id="page-submissions">
   <h2 class="pg-title">All Submissions</h2>
   <p class="pg-sub">Auto-polled every 5 min. Click any submission to review and fill PDFs.</p>
-  <div id="setup-banner"><h3>⚙️ System Setup</h3><div class="setup-grid" id="setup-items"></div></div>
   <div class="stats">
     <div class="stat-card"><div class="num" id="stat-total">0</div><div class="lbl">Total</div></div>
     <div class="stat-card"><div class="num" id="stat-new">0</div><div class="lbl">New</div></div>
@@ -400,6 +485,30 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
     <button class="src-tab" onclick="filterSource('file_upload',this)">🔵 Upload <span class="tab-ct" id="tc-ul">0</span></button>
   </div>
   <div id="sub-list"></div>
+</div>
+
+<!-- FILE LIBRARY -->
+<div class="page" id="page-files">
+  <h2 class="pg-title">📁 File Library</h2>
+  <p class="pg-sub">All filled PDF applications ready for download. Sorted by most recent.</p>
+
+  <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">
+    <input id="files-search" type="text" placeholder="Search applicant or insurer…"
+      style="flex:1;min-width:180px;padding:8px 12px;border:1.5px solid var(--gray2);border-radius:8px;font-size:.82rem;outline:none;font-family:inherit"
+      oninput="renderFileLibrary()" onfocus="this.style.borderColor='var(--brand2)'" onblur="this.style.borderColor='var(--gray2)'"/>
+    <select id="files-sort" onchange="renderFileLibrary()"
+      style="padding:8px 10px;border:1.5px solid var(--gray2);border-radius:8px;font-size:.8rem;outline:none;background:#fff;font-family:inherit">
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="applicant">Applicant A–Z</option>
+      <option value="insurer">Insurer A–Z</option>
+      <option value="size">Largest first</option>
+    </select>
+    <button class="btn btn-outline btn-sm" onclick="loadFileLibrary()">↻ Refresh</button>
+    <span id="files-count" style="font-size:.75rem;color:var(--gray3);margin-left:4px"></span>
+  </div>
+
+  <div id="file-library-list"></div>
 </div>
 
 <!-- JOTFORM SOURCE -->
@@ -560,7 +669,207 @@ h2.pg-title{font-size:1.06rem;font-weight:700;margin-bottom:3px}
   <div id="audit-table-wrap"></div>
 </div>
 
+<!-- SYSTEM SETUP (admin-only) -->
+<div class="page" id="page-setup">
+  <h2 class="pg-title">⚙️ System Setup</h2>
+  <p class="pg-sub">Admin-only configuration. API keys, email, and connection status.</p>
+
+  <!-- Non-admin message -->
+  <div id="setup-noadmin-msg" style="display:none;max-width:380px;margin:40px auto;text-align:center;padding:30px;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow)">
+    <div style="font-size:2rem;margin-bottom:10px">🔒</div>
+    <div style="font-weight:700;margin-bottom:5px">Admin Access Required</div>
+    <div style="font-size:.78rem;color:var(--gray3)">Only admins can view System Setup. Contact your administrator.</div>
+  </div>
+
+  <!-- ADMIN CONTENT (shown when role=admin) -->
+  <div id="admin-content">
+
+    <!-- Connection status -->
+    <div class="card-box" style="margin-bottom:16px">
+      <div style="font-size:.88rem;font-weight:700;margin-bottom:12px">📡 Connection Status</div>
+      <div class="setup-grid" id="setup-items"></div>
+      <button class="btn btn-outline btn-sm" style="margin-top:12px" onclick="loadStatus()">↻ Refresh</button>
+    </div>
+
+    <!-- API Keys info -->
+    <div class="card-box" style="margin-bottom:16px">
+      <div style="font-size:.88rem;font-weight:700;margin-bottom:4px">🔑 API Keys & Config</div>
+      <div style="font-size:.75rem;color:var(--gray3);margin-bottom:12px">Values are loaded from your <code style="background:var(--gray1);padding:1px 5px;border-radius:4px">.env</code> file. Edit that file to change keys, then restart the app.</div>
+      <div id="config-debug-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:.76rem"></div>
+      <button class="btn btn-outline btn-sm" style="margin-top:12px" onclick="loadConfigDebug()">↻ Reload from server</button>
+    </div>
+
+    <!-- Report Recipients -->
+    <div class="card-box" style="margin-bottom:16px">
+      <div style="font-size:.88rem;font-weight:700;margin-bottom:4px">📧 Report Recipients</div>
+      <div style="font-size:.75rem;color:var(--gray3);margin-bottom:12px">Filled PDFs will be emailed to all addresses listed here. Separate multiple emails with commas.</div>
+      <div class="form-row">
+        <label>Email Addresses</label>
+        <textarea id="recipients-input" style="width:100%;min-height:70px;padding:8px 10px;border:1.5px solid var(--gray2);border-radius:7px;font-size:.82rem;resize:vertical;font-family:inherit" placeholder="email1@company.com, email2@company.com"></textarea>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-primary btn-sm" onclick="saveRecipients()">💾 Save Recipients</button>
+        <div id="recipients-status" style="font-size:.74rem;color:var(--green);min-height:14px"></div>
+      </div>
+    </div>
+
+    <!-- Source status cards -->
+    <div class="card-box">
+      <div style="font-size:.88rem;font-weight:700;margin-bottom:12px">📊 Source Pull Log</div>
+      <div class="src-status-grid">
+        <div class="src-status-card" id="setup-jf-card"><div class="ssc-name"><span>🔴</span>JotForm</div><div class="ssc-status" id="setup-jf-status">—</div><div class="ssc-last" id="setup-jf-last"></div><div class="ssc-actions"><button class="btn btn-outline btn-sm" onclick="pullNow('jotform',this)">↻ Pull Now</button></div></div>
+        <div class="src-status-card" id="setup-gf-card"><div class="ssc-name"><span>🟢</span>Google Forms</div><div class="ssc-status" id="setup-gf-status">—</div><div class="ssc-last" id="setup-gf-last"></div><div class="ssc-actions"><button class="btn btn-outline btn-sm" onclick="pullNow('google_forms',this)">↻ Pull Now</button></div></div>
+        <div class="src-status-card" id="setup-az-card"><div class="ssc-name"><span>🟣</span>Agency Zoom</div><div class="ssc-status" id="setup-az-status">—</div><div class="ssc-last" id="setup-az-last"></div><div class="ssc-actions"><button class="btn btn-outline btn-sm" onclick="pullNow('agencyzoom',this)">↻ Pull Now</button></div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- USER MANAGEMENT (admin only) -->
+<div class="page" id="page-users">
+  <h2 class="pg-title">👥 User Management</h2>
+  <p class="pg-sub">Approve signup requests, manage accounts, and control admin access.</p>
+
+  <!-- Quick actions bar -->
+  <div style="display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap;align-items:center">
+    <button class="btn btn-primary btn-sm" onclick="openCreateUserModal()">+ Create User</button>
+    <button class="btn btn-outline btn-sm" onclick="loadUsers()">↻ Refresh</button>
+    <div style="margin-left:auto;font-size:.75rem;color:var(--gray3)" id="user-last-refresh"></div>
+  </div>
+
+  <!-- Pending section -->
+  <div id="pending-section">
+    <div class="section-hd">⏳ Pending Approval <span id="pending-count-badge" class="pending-count-badge" style="display:none"></span></div>
+    <div id="pending-list"><div class="empty" style="padding:20px 0"><div class="icon">✅</div>No pending requests</div></div>
+  </div>
+
+  <!-- All users section -->
+  <div style="margin-top:6px">
+    <div class="section-hd">All Users</div>
+    <div id="all-users-list"></div>
+  </div>
+</div>
+
 </main>
+</div>
+
+<!-- ══════════ AUTH OVERLAY ══════════ -->
+<div id="auth-overlay">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-brand-icon">🚗</div>
+      <div class="auth-brand-title">Insurance Auto-Fill</div>
+      <div class="auth-brand-sub">Multi-source PDF auto-fill system</div>
+    </div>
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">Sign In</button>
+      <button class="auth-tab" id="tab-signup" onclick="switchAuthTab('signup')">Request Access</button>
+    </div>
+
+    <!-- LOGIN FORM -->
+    <div class="auth-body" id="auth-login-body">
+      <div class="auth-input-group">
+        <label>Email Address</label>
+        <input type="email" id="login-email" placeholder="you@company.com" autocomplete="email"
+          onkeydown="if(event.key==='Enter')document.getElementById('login-password').focus()"/>
+      </div>
+      <div class="auth-input-group">
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password"
+          onkeydown="if(event.key==='Enter')doLogin()"/>
+      </div>
+      <button class="auth-submit-btn" id="login-btn" onclick="doLogin()">Sign In →</button>
+      <div class="auth-error" id="login-error"></div>
+    </div>
+
+    <!-- SIGNUP FORM -->
+    <div class="auth-body" id="auth-signup-body" style="display:none">
+      <div class="auth-input-group">
+        <label>Full Name</label>
+        <input type="text" id="signup-name" placeholder="Jane Smith" autocomplete="name"
+          onkeydown="if(event.key==='Enter')document.getElementById('signup-email').focus()"/>
+      </div>
+      <div class="auth-input-group">
+        <label>Email Address</label>
+        <input type="email" id="signup-email" placeholder="you@company.com" autocomplete="email"
+          onkeydown="if(event.key==='Enter')document.getElementById('signup-password').focus()"/>
+      </div>
+      <div class="auth-input-group">
+        <label>Password <span style="font-size:.65rem;color:var(--gray3);font-weight:400">(min 6 characters)</span></label>
+        <input type="password" id="signup-password" placeholder="Choose a password" autocomplete="new-password"
+          onkeydown="if(event.key==='Enter')doSignup()"/>
+      </div>
+      <button class="auth-submit-btn" id="signup-btn" onclick="doSignup()">Request Access →</button>
+      <div class="auth-error" id="signup-error"></div>
+      <div class="auth-success" id="signup-success" style="display:none"></div>
+      <div class="auth-footer-note">An admin will review and approve your request.<br>You'll be notified by email when approved.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ CHANGE PASSWORD MODAL ══════════ -->
+<div class="modal-backdrop" id="change-pw-modal">
+  <div class="modal-box" style="width:380px">
+    <div class="modal-hdr">
+      <div><h3>Change Password</h3></div>
+      <button class="modal-close" onclick="closeChangePasswordModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row"><label>Current Password</label><input type="password" id="cpw-current" placeholder="Current password"/></div>
+      <div class="form-row"><label>New Password <span style="font-size:.65rem;color:var(--gray3);font-weight:400">(min 6 chars)</span></label><input type="password" id="cpw-new" placeholder="New password"/></div>
+      <div class="form-row"><label>Confirm New Password</label><input type="password" id="cpw-confirm" placeholder="Repeat new password" onkeydown="if(event.key==='Enter')submitChangePassword()"/></div>
+      <div id="cpw-error" style="font-size:.77rem;color:var(--red);min-height:16px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeChangePasswordModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitChangePassword()">Update Password</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ CREATE USER MODAL (admin) ══════════ -->
+<div class="modal-backdrop" id="create-user-modal">
+  <div class="modal-box" style="width:400px">
+    <div class="modal-hdr">
+      <div><h3>Create User Account</h3><div class="modal-sub">Account will be approved immediately</div></div>
+      <button class="modal-close" onclick="closeCreateUserModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row"><label>Full Name *</label><input id="cu-name" placeholder="Jane Smith"/></div>
+      <div class="form-row"><label>Email Address *</label><input type="email" id="cu-email" placeholder="jane@company.com"/></div>
+      <div class="form-row"><label>Password *</label><input type="password" id="cu-password" placeholder="Min 6 characters"/></div>
+      <div class="form-row"><label>Role</label>
+        <select id="cu-role">
+          <option value="user">User — standard access</option>
+          <option value="admin">Admin — full access</option>
+        </select>
+      </div>
+      <div id="cu-error" style="font-size:.77rem;color:var(--red);min-height:16px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeCreateUserModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitCreateUser()">Create Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ RESET PASSWORD MODAL (admin) ══════════ -->
+<div class="modal-backdrop" id="reset-pw-modal">
+  <div class="modal-box" style="width:360px">
+    <div class="modal-hdr">
+      <div><h3>Reset Password</h3><div class="modal-sub" id="reset-pw-for"></div></div>
+      <button class="modal-close" onclick="closeResetPwModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row"><label>New Password <span style="font-size:.65rem;color:var(--gray3);font-weight:400">(min 6 chars)</span></label><input type="password" id="rpw-new" placeholder="New password" onkeydown="if(event.key==='Enter')submitResetPassword()"/></div>
+      <div id="rpw-error" style="font-size:.77rem;color:var(--red);min-height:16px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeResetPwModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitResetPassword()">Reset Password</button>
+    </div>
+  </div>
 </div>
 
 <!-- ══════════ DETAIL PANEL ══════════ -->
@@ -756,18 +1065,221 @@ let instrTimer     = null;
 let strictMode     = false;
 let fillReportData = {};     // insId → results
 let saveLibrarySource = 'panel';  // 'panel' or 'manual'
+let currentUser    = null;   // logged-in user object
+let resetPwForUid  = null;   // uid for admin reset-password modal
 
 // ── INIT ──────────────────────────────────────────────────────
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+  await checkAuth();
+});
+
+async function checkAuth() {
+  try {
+    const r = await fetch('/api/auth/me');
+    if (r.ok) {
+      currentUser = await r.json();
+      onLoggedIn();
+    } else {
+      showAuthOverlay();
+    }
+  } catch(e) {
+    showAuthOverlay();
+  }
+}
+
+function showAuthOverlay() {
+  document.getElementById('auth-overlay').classList.remove('hidden');
+  document.getElementById('hdr-user').style.display = 'none';
+  document.getElementById('admin-nav-section').style.display = 'none';
+}
+
+function hideAuthOverlay() {
+  document.getElementById('auth-overlay').classList.add('hidden');
+}
+
+function onLoggedIn() {
+  hideAuthOverlay();
+  // Show user info in header
+  const hdrUser = document.getElementById('hdr-user');
+  hdrUser.style.display = 'flex';
+  document.getElementById('hdr-user-name').textContent = currentUser.name;
+  document.getElementById('hdr-user-role').textContent = currentUser.role === 'admin' ? '🛡 Admin' : 'User';
+  document.getElementById('hdr-avatar').textContent = (currentUser.name||'?')[0].toUpperCase();
+  // Show admin nav if admin
+  if (currentUser.role === 'admin') {
+    document.getElementById('admin-nav-section').style.display = 'block';
+  }
+  // Load dashboard data
   loadStatus();
   loadSubmissions();
   loadInsurers();
   loadForms();
   loadAuditLog();
   loadSavedPrompts();
+  loadFileLibrary();
   setInterval(() => { loadSubmissions(true); loadStatus(); }, 30000);
   setInterval(loadAuditLog, 60000);
-});
+  // Poll pending user count if admin
+  if (currentUser.role === 'admin') {
+    loadPendingCount();
+    setInterval(loadPendingCount, 60000);
+  }
+}
+
+async function doLogout() {
+  await fetch('/api/auth/logout', {method:'POST'});
+  currentUser = null;
+  showAuthOverlay();
+  switchAuthTab('login');
+  document.getElementById('login-email').value = '';
+  document.getElementById('login-password').value = '';
+  document.getElementById('login-error').textContent = '';
+  toast('Signed out successfully', 'info');
+}
+
+// ── AUTH OVERLAY ──────────────────────────────────────────────
+function switchAuthTab(tab) {
+  document.getElementById('auth-login-body').style.display   = tab==='login'  ? '' : 'none';
+  document.getElementById('auth-signup-body').style.display  = tab==='signup' ? '' : 'none';
+  document.getElementById('tab-login').classList.toggle('active',  tab==='login');
+  document.getElementById('tab-signup').classList.toggle('active', tab==='signup');
+  document.getElementById('login-error').textContent = '';
+  document.getElementById('signup-error').textContent = '';
+  document.getElementById('signup-success').style.display = 'none';
+}
+
+async function doLogin() {
+  const email    = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl    = document.getElementById('login-error');
+  const btn      = document.getElementById('login-btn');
+  errEl.textContent = '';
+  if (!email || !password) { errEl.textContent = 'Email and password are required'; return; }
+  btn.disabled = true; btn.textContent = 'Signing in…';
+  try {
+    const r = await fetch('/api/auth/login', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, password})
+    });
+    const data = await r.json();
+    if (!r.ok) { errEl.textContent = data.error || 'Login failed'; return; }
+    currentUser = data;
+    onLoggedIn();
+  } catch(e) {
+    errEl.textContent = 'Connection error — please try again';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Sign In →';
+  }
+}
+
+async function doSignup() {
+  const name     = document.getElementById('signup-name').value.trim();
+  const email    = document.getElementById('signup-email').value.trim();
+  const password = document.getElementById('signup-password').value;
+  const errEl    = document.getElementById('signup-error');
+  const succEl   = document.getElementById('signup-success');
+  const btn      = document.getElementById('signup-btn');
+  errEl.textContent = ''; succEl.style.display = 'none';
+  if (!name || !email || !password) { errEl.textContent = 'All fields are required'; return; }
+  btn.disabled = true; btn.textContent = 'Submitting…';
+  try {
+    const r = await fetch('/api/auth/signup', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name, email, password})
+    });
+    const data = await r.json();
+    if (!r.ok) { errEl.textContent = data.error || 'Signup failed'; return; }
+    document.getElementById('signup-name').value = '';
+    document.getElementById('signup-email').value = '';
+    document.getElementById('signup-password').value = '';
+    succEl.textContent = '✅ Request submitted! You\'ll be notified by email once approved.';
+    succEl.style.display = 'block';
+    btn.textContent = 'Request Sent';
+  } catch(e) {
+    errEl.textContent = 'Connection error — please try again';
+    btn.disabled = false; btn.textContent = 'Request Access →';
+  }
+}
+
+// ── CHANGE PASSWORD ───────────────────────────────────────────
+function openChangePasswordModal() {
+  document.getElementById('cpw-current').value = '';
+  document.getElementById('cpw-new').value = '';
+  document.getElementById('cpw-confirm').value = '';
+  document.getElementById('cpw-error').textContent = '';
+  document.getElementById('change-pw-modal').classList.add('open');
+  setTimeout(()=>document.getElementById('cpw-current').focus(),100);
+}
+function closeChangePasswordModal() {
+  document.getElementById('change-pw-modal').classList.remove('open');
+}
+async function submitChangePassword() {
+  const oldPw  = document.getElementById('cpw-current').value;
+  const newPw  = document.getElementById('cpw-new').value;
+  const confPw = document.getElementById('cpw-confirm').value;
+  const errEl  = document.getElementById('cpw-error');
+  errEl.textContent = '';
+  if (!oldPw || !newPw || !confPw) { errEl.textContent = 'All fields are required'; return; }
+  if (newPw !== confPw) { errEl.textContent = 'New passwords do not match'; return; }
+  if (newPw.length < 6) { errEl.textContent = 'Password must be at least 6 characters'; return; }
+  const r = await fetch('/api/auth/change-password', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({old_password: oldPw, new_password: newPw})
+  }).then(res=>res.json());
+  if (r.error) { errEl.textContent = r.error; return; }
+  closeChangePasswordModal();
+  toast('Password changed successfully ✓', 'success');
+}
+document.getElementById('change-pw-modal').addEventListener('click',function(e){if(e.target===this)closeChangePasswordModal();});
+
+// ── SETUP PAGE ────────────────────────────────────────────────
+function loadSetupPage() {
+  const isAdmin = currentUser && currentUser.role === 'admin';
+  document.getElementById('admin-content').style.display    = isAdmin ? '' : 'none';
+  document.getElementById('setup-noadmin-msg').style.display = isAdmin ? 'none' : '';
+  if (isAdmin) {
+    loadConfigDebug();
+    loadRecipients();
+  }
+}
+
+async function loadConfigDebug() {
+  const r = await fetch('/api/debug/config').then(res=>res.json()).catch(()=>({}));
+  const el = document.getElementById('config-debug-grid');
+  if (!el) return;
+  const items = [
+    {label:'OpenAI Key', val:r.OPENAI_API_KEY||'—', ok:r.OPENAI_API_KEY&&!r.OPENAI_API_KEY.includes('**NO**')},
+    {label:'OpenAI Model', val:r.OPENAI_MODEL||'—', ok:true},
+    {label:'SMTP Host', val:r.SMTP_HOST||'—', ok:!!r.SMTP_HOST},
+    {label:'SMTP User', val:r.SMTP_USER||'—', ok:!!r.SMTP_USER},
+    {label:'JotForm Key', val:r.JOTFORM_API_KEY||'—', ok:!!r.JOTFORM_API_KEY&&!r.JOTFORM_API_KEY.includes('NO')},
+    {label:'Agency Zoom', val:r.AZ_API_KEY||'—', ok:!!r.AZ_API_KEY&&!r.AZ_API_KEY.includes('NO')},
+    {label:'Recipient', val:r.RECIPIENT_EMAIL||'—', ok:true},
+  ];
+  el.innerHTML = items.map(it=>`<div style="background:var(--gray1);padding:7px 10px;border-radius:7px;display:flex;align-items:center;gap:7px">
+    <div class="si-dot ${it.ok?'dot-ok':'dot-no'}" style="flex-shrink:0"></div>
+    <div><div style="font-weight:600;font-size:.72rem">${it.label}</div><div style="font-size:.7rem;color:var(--gray3);font-family:monospace">${esc(String(it.val))}</div></div>
+  </div>`).join('');
+}
+
+async function loadRecipients() {
+  const r = await fetch('/api/admin/report-recipients').then(res=>res.json()).catch(()=>({emails:[]}));
+  const el = document.getElementById('recipients-input');
+  if (el) el.value = (r.emails||[]).join(', ');
+}
+
+async function saveRecipients() {
+  const raw   = document.getElementById('recipients-input').value;
+  const emails = raw.split(',').map(e=>e.trim()).filter(e=>e);
+  const r = await fetch('/api/admin/report-recipients', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({emails})
+  }).then(res=>res.json());
+  if (r.error) { toast(r.error, 'error'); return; }
+  document.getElementById('recipients-status').textContent = `✅ Saved ${r.emails.length} recipient(s)`;
+  setTimeout(()=>{const el=document.getElementById('recipients-status');if(el)el.textContent='';}, 3000);
+  toast('Report recipients saved ✓', 'success');
+}
 
 // ── NAV ───────────────────────────────────────────────────────
 function showPage(id, btn) {
@@ -783,6 +1295,9 @@ function showPage(id, btn) {
   if (id === 'src-upload')    renderUploadSubs();
   if (id === 'audit')         renderAuditLog();
   if (id === 'prompts')       { loadUniversalPrompt(); renderSavedPromptsList(); }
+  if (id === 'files')         loadFileLibrary();
+  if (id === 'setup')         loadSetupPage();
+  if (id === 'users')         loadUsers();
 }
 
 // ── STATUS ─────────────────────────────────────────────────────
@@ -799,8 +1314,8 @@ async function loadStatus() {
       {label:'JotForm API',ok:s.jotform_api},{label:'Agency Zoom',ok:s.agencyzoom_api},
       {label:'Google Forms',ok:s.google_forms},{label:`${s.active_insurers} Insurer PDF${s.active_insurers!==1?'s':''}`,ok:s.active_insurers>0},
     ];
-    document.getElementById('setup-items').innerHTML = items.map(it=>`<div class="setup-item"><div class="si-dot ${it.ok?'dot-ok':'dot-no'}"></div><div>${it.label}</div></div>`).join('');
-    document.getElementById('setup-banner').className = s.ready?'ok':'';
+    const setupItems = document.getElementById('setup-items');
+    if (setupItems) setupItems.innerHTML = items.map(it=>`<div class="setup-item"><div class="si-dot ${it.ok?'dot-ok':'dot-no'}"></div><div>${it.label}</div></div>`).join('');
     document.getElementById('badge-ins').textContent  = s.active_insurers;
     document.getElementById('stat-ins-active').textContent = s.active_insurers;
     updateSourceCard('jf',s.jotform_api,s.pull_log?.jotform);
@@ -1633,6 +2148,257 @@ function openLoadLibraryModal() {
 function closeLoadLibraryModal() {
   document.getElementById('load-library-modal').classList.remove('show');
 }
+
+// ── FILE LIBRARY ──────────────────────────────────────────────
+let allFiles = [];
+
+async function loadFileLibrary() {
+  allFiles = await fetch('/api/files').then(r => r.json()).catch(() => []);
+  const badge = document.getElementById('badge-files');
+  if (badge) badge.textContent = allFiles.length;
+  renderFileLibrary();
+}
+
+function renderFileLibrary() {
+  const el     = document.getElementById('file-library-list');
+  const cntEl  = document.getElementById('files-count');
+  if (!el) return;
+
+  const q    = (document.getElementById('files-search')?.value || '').toLowerCase();
+  const sort = document.getElementById('files-sort')?.value || 'newest';
+
+  let items = q
+    ? allFiles.filter(f =>
+        f.applicant.toLowerCase().includes(q) ||
+        f.insurer.toLowerCase().includes(q))
+    : [...allFiles];
+
+  // Sort
+  if (sort === 'newest')    items.sort((a,b) => b.created_at.localeCompare(a.created_at));
+  if (sort === 'oldest')    items.sort((a,b) => a.created_at.localeCompare(b.created_at));
+  if (sort === 'applicant') items.sort((a,b) => a.applicant.localeCompare(b.applicant));
+  if (sort === 'insurer')   items.sort((a,b) => a.insurer.localeCompare(b.insurer));
+  if (sort === 'size')      items.sort((a,b) => b.size_bytes - a.size_bytes);
+
+  if (cntEl) cntEl.textContent = items.length === allFiles.length
+    ? `${allFiles.length} file${allFiles.length !== 1 ? 's' : ''}`
+    : `${items.length} of ${allFiles.length} files`;
+
+  if (!items.length) {
+    el.innerHTML = `<div class="files-empty">
+      <div class="icon">📂</div>
+      <div style="font-weight:600;margin-bottom:5px">${allFiles.length ? 'No files match your search' : 'No filled PDFs yet'}</div>
+      <div style="font-size:.78rem">${allFiles.length ? 'Try a different search term' : 'Fill a submission to generate files here'}</div>
+    </div>`;
+    return;
+  }
+
+  // Group by applicant + date for visual separation
+  el.innerHTML = items.map(f => {
+    const date  = f.created_at ? new Date(f.created_at) : null;
+    const dateStr = date ? date.toLocaleDateString('en-US', {month:'short',day:'numeric',year:'numeric'}) : '—';
+    const timeStr = date ? date.toLocaleTimeString('en-US', {hour:'2-digit',minute:'2-digit'}) : '';
+    const sizeFmt = formatFileSize(f.size_bytes);
+    const srcIcon = {jotform:'🔴',google_forms:'🟢',agencyzoom:'🟣',file_upload:'🔵'}[f.source] || '📄';
+    const initials = (f.applicant || '?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+    return `<div class="file-card">
+      <div class="file-icon">📄</div>
+      <div class="file-info">
+        <div class="file-applicant" title="${esc(f.applicant)}">${esc(f.applicant)}</div>
+        <div class="file-insurer">${esc(f.insurer)}</div>
+        <div class="file-meta">
+          <span>${srcIcon} ${esc(f.source || 'upload')}</span>
+          <span>·</span>
+          <span>${dateStr} ${timeStr}</span>
+          <span>·</span>
+          <span class="file-size">${sizeFmt}</span>
+        </div>
+      </div>
+      <a class="file-dl-btn" href="${esc(f.download_url)}" download title="Download PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </a>
+    </div>`;
+  }).join('');
+}
+
+function formatFileSize(bytes) {
+  if (!bytes) return '—';
+  if (bytes < 1024)        return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024*1024)).toFixed(1) + ' MB';
+}
+
+// ── USER MANAGEMENT ───────────────────────────────────────────
+let allUsers = [];
+
+async function loadUsers() {
+  allUsers = await fetch('/api/admin/users').then(r=>r.json()).catch(()=>[]);
+  document.getElementById('user-last-refresh').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  renderUsers();
+}
+
+async function loadPendingCount() {
+  const users = await fetch('/api/admin/users').then(r=>r.json()).catch(()=>[]);
+  const count = users.filter(u=>u.status==='pending').length;
+  const badge = document.getElementById('badge-pending');
+  if (badge) badge.textContent = count;
+  const navBadge = document.getElementById('pending-count-badge');
+  if (navBadge) {
+    navBadge.textContent = count;
+    navBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+  }
+}
+
+function renderUsers() {
+  const pending  = allUsers.filter(u => u.status === 'pending');
+  const others   = allUsers.filter(u => u.status !== 'pending');
+
+  // Pending badge
+  const badge = document.getElementById('badge-pending');
+  if (badge) badge.textContent = pending.length;
+  const pendingBadge = document.getElementById('pending-count-badge');
+  if (pendingBadge) {
+    pendingBadge.textContent = pending.length;
+    pendingBadge.style.display = pending.length > 0 ? 'inline-flex' : 'none';
+  }
+
+  // Pending section
+  const pendingEl = document.getElementById('pending-list');
+  if (pendingEl) {
+    if (!pending.length) {
+      pendingEl.innerHTML = '<div class="empty" style="padding:20px 0"><div class="icon">✅</div>No pending requests</div>';
+    } else {
+      pendingEl.innerHTML = pending.map(u => renderUserCard(u, true)).join('');
+    }
+  }
+
+  // All users section
+  const allEl = document.getElementById('all-users-list');
+  if (allEl) {
+    allEl.innerHTML = others.length
+      ? others.map(u => renderUserCard(u, false)).join('')
+      : '<div class="empty" style="padding:20px 0"><div class="icon">👥</div>No approved users yet</div>';
+  }
+}
+
+function renderUserCard(u, isPending) {
+  const initials = (u.name||'?')[0].toUpperCase();
+  const isSelf   = currentUser && u.id === currentUser.id;
+  const actions  = isPending
+    ? `<button class="btn btn-green btn-sm" onclick="approveUser(${u.id})">✓ Approve</button>
+       <button class="btn btn-outline btn-sm" style="color:var(--red);border-color:var(--red)" onclick="rejectUser(${u.id})">✕ Reject</button>`
+    : `<button class="btn btn-outline btn-sm" onclick="toggleAdmin(${u.id})">${u.role==='admin'?'↓ Remove Admin':'↑ Make Admin'}</button>
+       <button class="btn btn-outline btn-sm" onclick="openResetPwModal(${u.id},'${esc(u.name)}')">🔑 Reset PW</button>
+       ${isSelf ? '' : `<button class="btn btn-outline btn-sm" style="color:var(--red)" onclick="deleteUser(${u.id},'${esc(u.name)}')">✕</button>`}`;
+  return `<div class="user-card ${u.status}">
+    <div class="user-avatar">${initials}</div>
+    <div class="user-info">
+      <div class="user-name">${esc(u.name)}${isSelf?' <span style="font-size:.65rem;color:var(--brand2)">(you)</span>':''}</div>
+      <div class="user-email">${esc(u.email)}</div>
+      <div class="user-meta">
+        <span class="role-badge role-${u.role}">${u.role}</span>
+        <span class="status-badge status-${u.status}">${u.status}</span>
+        <span style="font-size:.67rem;color:var(--gray3)">Joined ${fmtDate(u.created_at)}</span>
+      </div>
+    </div>
+    <div class="user-actions">${actions}</div>
+  </div>`;
+}
+
+async function approveUser(uid) {
+  const r = await fetch(`/api/admin/users/${uid}/approve`, {method:'POST'}).then(res=>res.json());
+  if (r.error) { toast(r.error, 'error'); return; }
+  toast('User approved ✓', 'success');
+  await loadUsers();
+}
+
+async function rejectUser(uid) {
+  if (!confirm('Reject this signup request?')) return;
+  const r = await fetch(`/api/admin/users/${uid}/reject`, {method:'POST'}).then(res=>res.json());
+  if (r.error) { toast(r.error, 'error'); return; }
+  toast('Request rejected', 'info');
+  await loadUsers();
+}
+
+async function toggleAdmin(uid) {
+  const user = allUsers.find(u=>u.id===uid);
+  const action = user && user.role === 'admin' ? 'remove admin rights from' : 'grant admin rights to';
+  if (!confirm(`Are you sure you want to ${action} this user?`)) return;
+  const r = await fetch(`/api/admin/users/${uid}/promote`, {method:'POST'}).then(res=>res.json());
+  if (r.error) { toast(r.error, 'error'); return; }
+  toast(`Role updated to ${r.role} ✓`, 'success');
+  await loadUsers();
+}
+
+async function deleteUser(uid, name) {
+  if (!confirm(`Permanently delete "${name}"? This cannot be undone.`)) return;
+  const r = await fetch(`/api/admin/users/${uid}`, {method:'DELETE'}).then(res=>res.json());
+  if (r.error) { toast(r.error, 'error'); return; }
+  toast('User deleted', 'info');
+  await loadUsers();
+}
+
+// ── CREATE USER MODAL (admin) ─────────────────────────────────
+function openCreateUserModal() {
+  document.getElementById('cu-name').value = '';
+  document.getElementById('cu-email').value = '';
+  document.getElementById('cu-password').value = '';
+  document.getElementById('cu-role').value = 'user';
+  document.getElementById('cu-error').textContent = '';
+  document.getElementById('create-user-modal').classList.add('open');
+  setTimeout(()=>document.getElementById('cu-name').focus(), 100);
+}
+function closeCreateUserModal() {
+  document.getElementById('create-user-modal').classList.remove('open');
+}
+async function submitCreateUser() {
+  const name     = document.getElementById('cu-name').value.trim();
+  const email    = document.getElementById('cu-email').value.trim();
+  const password = document.getElementById('cu-password').value;
+  const role     = document.getElementById('cu-role').value;
+  const errEl    = document.getElementById('cu-error');
+  errEl.textContent = '';
+  if (!name || !email || !password) { errEl.textContent = 'All fields are required'; return; }
+  const r = await fetch('/api/admin/users', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name, email, password, role})
+  }).then(res=>res.json());
+  if (r.error) { errEl.textContent = r.error; return; }
+  closeCreateUserModal();
+  toast(`${name} created successfully ✓`, 'success');
+  await loadUsers();
+}
+document.getElementById('create-user-modal').addEventListener('click',function(e){if(e.target===this)closeCreateUserModal();});
+
+// ── RESET PASSWORD MODAL (admin) ──────────────────────────────
+function openResetPwModal(uid, name) {
+  resetPwForUid = uid;
+  document.getElementById('rpw-new').value = '';
+  document.getElementById('rpw-error').textContent = '';
+  document.getElementById('reset-pw-for').textContent = `For: ${name}`;
+  document.getElementById('reset-pw-modal').classList.add('open');
+  setTimeout(()=>document.getElementById('rpw-new').focus(), 100);
+}
+function closeResetPwModal() {
+  document.getElementById('reset-pw-modal').classList.remove('open');
+  resetPwForUid = null;
+}
+async function submitResetPassword() {
+  if (!resetPwForUid) return;
+  const pw    = document.getElementById('rpw-new').value;
+  const errEl = document.getElementById('rpw-error');
+  errEl.textContent = '';
+  if (!pw || pw.length < 6) { errEl.textContent = 'Password must be at least 6 characters'; return; }
+  const r = await fetch(`/api/admin/users/${resetPwForUid}/reset-password`, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({password: pw})
+  }).then(res=>res.json());
+  if (r.error) { errEl.textContent = r.error; return; }
+  closeResetPwModal();
+  toast('Password reset successfully ✓', 'success');
+}
+document.getElementById('reset-pw-modal').addEventListener('click',function(e){if(e.target===this)closeResetPwModal();});
 </script>
 </body>
 </html>
